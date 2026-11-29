@@ -1843,6 +1843,8 @@ def _register_builtins() -> None:
     from operator_hermes_agent_runner import HermesAgentBackend
 
     register_backend(HermesAgentBackend(), replace=True)
+    from operator_pi_durable_runner import PiDurableBackend
+    register_backend(PiDurableBackend(), replace=True)
     for backend in (FleetBackend(), PiRpcBackend(), OpenCodeBackend(), OmxBackend(), CodexBackend()):
         register_backend(backend, replace=True)
 

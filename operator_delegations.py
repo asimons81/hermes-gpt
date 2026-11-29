@@ -641,6 +641,23 @@ def _latest_observation(task_id: str, hermes_root: Path) -> dict[str, Any] | Non
     return max(runs, key=key)
 
 
+def _bound_observation(row, root):
+    if row.get("backend")!="pi_durable":
+        return _latest_observation(row["task_id"],root)
+    try:
+        from operator_runners import get_backend
+        backend=get_backend("pi_durable")
+        runs=backend.observed_runs(row["task_id"],hermes_root=root)
+        for run in runs:
+            if run.get("scope")=="runner:pi_durable" and run.get("contract_sha256")==row["contract_sha256"]:
+                return run
+        if not runs and backend.proven_absent(row["task_id"],row["contract_sha256"],hermes_root=root):
+            return None
+    except Exception:
+        pass
+    return {"task_id":row["task_id"],"scope":"runner:pi_durable","status":"unknown","outcome":"unknown"}
+
+
 def _observation_sha256(observed: dict[str, Any] | None) -> str:
     if observed is None:
         return ""
@@ -765,9 +782,9 @@ def _invocation_unreached_backend(row: dict[str, Any], root: Path) -> bool:
     phase = str(row.get("dispatch_phase") or "")
     state = str(row.get("state") or "")
     if phase == "invoking" and state in {"reserved", "reconciling"}:
-        return _latest_observation(str(row.get("task_id") or ""), root) is None
+        return _bound_observation(row,root) is None
     if phase == "reserved" and state == "reconciling":
-        return _latest_observation(str(row.get("task_id") or ""), root) is None
+        return _bound_observation(row,root) is None
     return False
 
 
@@ -826,7 +843,7 @@ def _manifest_cacheable(manifest: dict[str, Any]) -> bool:
 
 
 def _validation_verdict_cached(manifest: dict[str, Any], observed: dict[str, Any] | None, root: Path) -> str:
-    if not _manifest_cacheable(manifest):
+    if (manifest.get("context",{}).get("execution") or {}).get("backend")=="pi_durable" or not _manifest_cacheable(manifest):
         return str(contract_mod._validate_manifest_impl(manifest, None, root).get("verdict") or "")
     observed_sig = "none"
     if observed:
@@ -1185,6 +1202,49 @@ def hermes_delegation_list(
         return _error(exc, "DELEGATION_LIST_FAILED", "Check filters and Operator read access.")
 
 
+def _advance_native_local_shipment(path, root, stored, observed):
+    """Apply-only local ref transition, fenced by delegation cancellation.
+
+    Patch construction happens outside the write transaction. Only the
+    final atomic ref/receipt transition holds the authority lock; cancellation
+    and force-terminal writers cannot interleave with it.
+    """
+    if (stored.get("backend")!="pi_durable" or stored["state"] in TERMINAL_STATES
+            or stored.get("cancel_requested") or stored.get("cancellation_in_progress")
+            or not observed or observed.get("native_execution")!="terminal"
+            or observed.get("native_outcome")!="completed"
+            or observed.get("candidate_verified") is not True
+            or observed.get("shipped") is True or observed.get("abort_requested") is True):
+        return observed
+    @contextmanager
+    def publication_guard():
+        with _connect(path,write=True) as db:
+            _init(db)
+            db.execute("BEGIN IMMEDIATE")
+            current=dict(_get_row(db,stored["delegation_id"]))
+            if (any(current.get(k)!=stored.get(k) for k in
+                    ("mission_id","task_id","contract_sha256","backend","authority_version"))
+                    or current["state"] in TERMINAL_STATES or current.get("cancel_requested")
+                    or current.get("cancellation_in_progress")):
+                raise PermissionError("Native publication authority changed")
+            if current.get("mission_id"):
+                mission=json.loads(mission_runtime.hermes_mission_get(current["mission_id"],hermes_root=root))
+                if not mission.get("success") or mission.get("status") in mission_runtime.TERMINAL_STATUSES:
+                    raise PermissionError("Native publication mission no longer active")
+            yield
+            db.commit()
+    try:
+        result=runners.get_backend("pi_durable").finalize_local_delivery(
+            stored["task_id"], stored["contract_sha256"], publication_guard=publication_guard, hermes_root=root
+        )
+        if result is not None:
+            return _bound_observation(stored, root)
+    except (OSError,ValueError,RuntimeError,LookupError,TypeError,KeyError,sqlite3.Error):
+        # Failure never converts a verified candidate into shipment success.
+        return {**observed,"publication_pending":True}
+    return observed
+
+
 def hermes_delegation_reconcile(
     delegation_id: str,
     contract_json: str = "",
@@ -1230,7 +1290,9 @@ def hermes_delegation_reconcile(
             raise ValueError("delegation validation manifest does not match lineage")
 
         _seed_backend_task_roots(stored)
-        observed = _latest_observation(stored["task_id"], root)
+        observed = _bound_observation(stored, root)
+        if apply:
+            observed=_advance_native_local_shipment(path,root,stored,observed)
         stale_invocation = (
             observed is None
             and (
@@ -1646,7 +1708,7 @@ def hermes_delegation_cancel(
         # terminal backend record that POSTDATES the cancellation attempt from
         # stale pre-cancel terminality (5c67834 cancellation ordering rule).
         _seed_backend_task_roots(stored)
-        watermark = _observation_sha256(_latest_observation(stored["task_id"], root))
+        watermark = _observation_sha256(_bound_observation(stored, root))
         with _connect(path, write=True) as db:
             _init(db)
             db.execute("BEGIN IMMEDIATE")

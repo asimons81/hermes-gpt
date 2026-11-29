@@ -1,0 +1,37 @@
+# Conductor V2 migration — completion lock
+
+Owner directive: implement fully, validate and cut over to Pi Durable. Do not end at a prototype.
+Status: INCOMPLETE. No production route changed.
+
+## Baseline (2026-11-28)
+- Hermes-GPT source master 3dd97b6ed157aa7bc75683d6c693a75c936db8d7, clean before isolated worktree creation; new branch feature/conductor-v2-pi-durable.
+- Legacy hermes-conductor-dev worktree has existing uncommitted changes; do not touch.
+- Live Hermes reports warn, 82 cron jobs / 64 enabled, 24 recent failed cron executions, 5 running, state writer contention and model stream failures.
+- VM: 14 logical CPUs, load 40.06/42.52/40.16, 53 GiB available memory, 34 GiB free root disk. Single migration worker only.
+- Codex runner disabled by operator (RUNNER_DISABLED); respect policy.
+- Hermes continuation job 45f9f3180b6e enabled, every 20m. Immediate run timed out (124 after 120s); no source changes observed afterwards.
+- npm registry confirmed @earendil-works/pi-durable 1.7.0 and pi-ai 1.7.0 MIT, Node >=22.19.0; host Node v24.21.0. Experimental API: lock versions, validate actual exports and integration.
+- Source comparison: https://github.com/svanegmond/swf; upstream API https://www.npmjs.com/package/@earendil-works/pi-durable.
+
+## Mandatory outcomes and evidence
+| Gate | Evidence required | Status |
+|---|---|---|
+| G1 Baseline and inventory | Live ingress/dispatch/state/service map, production SHAs, active IDs, old benchmark | Partial |
+| G2 Native runtime | Pinned dependencies, actual durable harness, persistent native submissions/children, restart test | Open |
+| G3 Policy parity | Work contracts, completion lock, independent review, exact commit/PR/CI/deploy evidence, Compound Engineering, priority | Open |
+| G4 Integrations | GLMPlus models, Autonomy, Maestro, Hermes ingress, GitHub lifecycle; no duplicated execution authority | Open |
+| G5 Failure and resource tests | SIGKILL during model/tool/child, duplicate dispatch, ambiguous effects, provider failure, bounded concurrency/retries/CPU/RAM | Open |
+| G6 Migration data | Backups, stable IDs, obligation count reconciliation, resumability, rollback rehearsal | Open |
+| G7 Real delivery canary | Disposable repo plan/build/test/review/PR/deploy with observed evidence, comparison baseline | Open |
+| G8 Deployment | Authorized release, one dispatcher, legacy retired, live V2 traces, exact deployed SHAs | Open |
+| G9 Final verification | No lost obligations, live end-to-end validation, rollback proof and resource comparison | Open |
+
+## Direct implementation evidence (2026-11-28 21:44 UTC)
+- Added runtime-v2/package.json and package-lock.json with exact 1.7.0 packages; npm install --ignore-scripts --no-audit --no-fund exit 0, 93 packages installed.
+- Added runtime-v2/runtime.mjs using real Harness.open, native SQLite storage, durable mission document, isolated ownerless conversation per mission, atomic native admission with persisted submission identity, input fingerprint, and replay of pending admissions on reopen. Mission acceptance remains unverified.
+- npm test exit 0: 4 passed / 0 failed, including graceful reopen, process SIGKILL after committed admission, SIGKILL between reservation/admission, concurrent duplicate submission (8 callers), distinct mission conversations, malformed input rejection.
+- G2 remains partial: no live provider generation, child-agent/tool crash replay, production single-owner lock or service yet. G3–G9 remain open. A reserved mission is not accepted delivery.
+- No production configuration, routes or legacy code changed. The app still needs strict evidence policy, safe tools, provider integration, per-mission repository confinement, bounded scheduler admission, isolated reviewers, host locking and end-to-end tests. Upstream SQLite defaults synchronous=NORMAL; document host-power-loss limits, backup/restore and stronger durability options if needed.
+
+## Next executable work
+Inspect current production routes and source ownership; implement the native provider + role/tool workflow, durable failure/retry handling, evidence gates, single-owner service and fault tests, then advance G2–G9. Use a single implementation worker and a lock; no blind duplicate scheduling. Preserve unrelated workloads, avoid overlapping writers, do not bypass approval/safety controls. Every run records actual exit codes, commit hashes and remaining work; stop continuation only when every gate is evidenced or explicitly instructed to stop by owner.

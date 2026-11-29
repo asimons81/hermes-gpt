@@ -1,0 +1,17 @@
+{
+  "name": "conductor-v2-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@earendil-works/pi-durable": "1.7.0",
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/chord": "1.7.0"
+  }
+}

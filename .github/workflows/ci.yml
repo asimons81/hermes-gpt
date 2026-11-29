@@ -73,6 +73,16 @@ jobs:
       - name: Preserve exact pinned adapter bytes on Windows and Linux
         run: git -C .qa-tmp/jev-mcp -c core.autocrlf=false -c core.eol=lf checkout-index --all --force
       - run: npm ci --ignore-scripts --prefix .qa-tmp/jev-mcp
+      - name: Install conductor-v2 runtime deps for native-service tests
+        run: npm ci --ignore-scripts --prefix runtime-v2
+      - name: Provision and verify native workspace isolation
+        # The runtime deliberately exposes only /usr to sandboxed commands.
+        # setup-node's hosted toolcache is outside that mount; install the
+        # distro toolchain and bubblewrap rather than weakening isolation.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap nodejs npm
+          /usr/bin/bwrap --unshare-all --die-with-parent --new-session --cap-drop ALL --clearenv --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp --setenv PATH /usr/bin:/bin --setenv HOME /tmp -- /usr/bin/bash -c 'node --version && npm --version'
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}

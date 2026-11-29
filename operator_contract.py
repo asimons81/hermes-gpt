@@ -776,9 +776,27 @@ def _observed_audit(
 # ---------------------------------------------------------------------------
 
 
-def _check_run_state(contract: dict[str, Any], hermes_root: Path) -> dict[str, Any]:
+def _check_run_state(contract: dict[str, Any], hermes_root: Path, contract_sha256: str = "") -> dict[str, Any]:
     task_id = contract["task_id"]
     outcome_ok = set(contract["completion_criteria"]["run_state"]["outcome_ok"])
+    if (contract.get("execution") or {}).get("backend")=="pi_durable":
+        try:
+            native=op_runners.get_backend("pi_durable").observed_runs(task_id,hermes_root=hermes_root)
+        except Exception:
+            native=[]
+        native=[r for r in native if r.get("contract_sha256")==contract_sha256 and r.get("scope")=="runner:pi_durable"]
+        if any(r.get("status") in {"failed","cancelled"} for r in native):
+            return {"kind":"run_state","status":"FAIL","detail":"native execution failed or was cancelled"}
+        if any(r.get("status")=="completed" and r.get("read_only_phase",{}).get("phaseVerified") is True for r in native if isinstance(r.get("read_only_phase"),dict)):
+            return {"kind":"run_state","status":"PASS","detail":"exact native read-only phase verified"}
+        # Explicit native contracts cannot be accepted by an unrelated legacy run
+        # or by a verified but not shipped candidate: publication fence. The
+        # authoritative observation surfaces "succeeded" only when the durable
+        # ship receipt exists AND the live delivery ref resolves to its exact
+        # commit; anything else is a fail-closed unverified state.
+        if any(r.get("status")=="succeeded" and r.get("shipped") is True for r in native):
+            return {"kind":"run_state","status":"PASS","detail":"authoritative native shipment verified (receipt and delivery ref)"}
+        return {"kind":"run_state","status":"UNVERIFIED","detail":"authoritative native shipment receipt required"}
     runs = _observed_runs(task_id, hermes_root)
     if not runs:
         return {
@@ -1653,9 +1671,104 @@ def hermes_contract_dispatch(
 # ---------------------------------------------------------------------------
 
 
+def _native_evidence_checks(contract: dict[str, Any], sha: str, hermes_root: Path) -> list[dict[str, Any]]:
+    """Map native candidate-evidence documents onto legacy check kinds.
+
+    The native verifier (contract-verifier.mjs) already runs the full check
+    battery inside the isolated candidate workspace: run_state (owned stage
+    receipts), authorization, forbidden posture, artifact:<i> (digest/bytes/
+    mode), test:<i> (sandboxed argv, exit code, output digest), review stage,
+    candidate_unchanged. Those results are content-addressed and cited by the
+    authoritative delivery receipt. A check passes here ONLY when the receipt
+    cites verified evidence AND the document's own check for that kind is ok.
+    Missing evidence, an unverified receipt, or any failing relevant check is
+    UNVERIFIED/FAIL — never inferred success.
+    """
+    task_id = contract["task_id"]
+    criteria = contract["completion_criteria"]
+    required_artifacts = [i for i,a in enumerate(contract.get("expected_artifacts", [])) if a.get("must_exist")]
+    tests = contract.get("tests", []) or []
+    out: list[dict[str, Any]] = []
+    try:
+        backend = op_runners.get_backend("pi_durable")
+        fetch = getattr(backend, "verification_evidence", None)
+        raw = fetch(task_id, sha, hermes_root=hermes_root) if callable(fetch) else []
+        fetched: Any = raw if isinstance(raw, list) else []
+        docs = [doc for doc in fetched if isinstance(doc, dict)]
+    except Exception:
+        docs = []
+    ok_map: dict[str, bool] = {}
+    for doc in docs:
+        for c in doc.get("checks") or []:
+            kind = str(c.get("kind") or "")
+            ok = c.get("ok") is True
+            ok_map[kind] = ok_map.get(kind, False) or ok
+    if not docs:
+        return [
+            {"kind": kind, "status": "UNVERIFIED", "detail": "native shipment evidence required"}
+            for kind in ("artifacts", "tests", "review", "forbidden")
+        ]
+    artifacts_ok = all(ok_map.get(f"artifact:{i}", False) for i in required_artifacts)
+    # artifact:<i> checks are per expected_artifact index; require every
+    # declared must_exist artifact verified in the candidate tree. Only
+    # required kinds gate the verdict, so a PASS here on a contract without
+    # an artifact requirement is inert.
+    out.append({"kind": "artifacts", "status": "PASS" if artifacts_ok else "FAIL",
+                "detail": "native candidate artifact digests verified" if artifacts_ok
+                else "native candidate artifacts missing or divergent"})
+    if criteria.get("tests_pass"):
+        tests_ok = all(ok_map.get(f"test:{i}", False) for i in range(len(tests)))
+        n_native_tests = sum(1 for k in ok_map if k.startswith("test:"))
+        if not tests and not n_native_tests:
+            tests_ok = False
+        if tests and n_native_tests != len(tests):
+            # The contract declares exact test argv; the candidate evidence
+            # must cover every declared test index, not merely pass its own.
+            tests_ok = False
+        out.append({"kind": "tests", "status": "PASS" if tests_ok else "FAIL",
+                    "detail": "native candidate tests exited 0" if tests_ok
+                    else "native candidate tests missing or failed"})
+    else:
+        out.append({"kind": "tests", "status": "PASS", "detail": "no test requirement"})
+    if contract.get("review_requirements", {}).get("required"):
+        out.append({"kind": "review", "status": "PASS" if ok_map.get("review", False) else "FAIL",
+                    "detail": "independent native reviewer stage verified"})
+    else:
+        out.append({"kind": "review", "status": "PASS", "detail": "no review requirement"})
+    if criteria.get("no_forbidden_actions"):
+        out.append({"kind": "forbidden", "status": "PASS" if ok_map.get("forbidden", False) else "FAIL",
+                    "detail": "candidate mode refused forbidden-action contracts"})
+    else:
+        out.append({"kind": "forbidden", "status": "PASS", "detail": "no forbidden requirement"})
+    return out
+
+
 def _validate_impl(contract: dict[str, Any], sha: str, runner: Callable[..., tuple[int, str, str]] | None, hermes_root: Path) -> dict[str, Any]:
     """Run the six checks and aggregate a deterministic verdict (D7)."""
-    checks: list[dict[str, Any]] = [
+    if (contract.get("execution") or {}).get("backend")=="pi_durable":
+        # Do not execute legacy tests against the source checkout while native
+        # work lives in its isolated candidate. Shipment integration must supply
+        # evidence bound to the exact contract and delivered commit.
+        phase=None
+        if contract["authorization"]["class"] in {"none","read_only"}:
+            try:
+                phase=op_runners.get_backend("pi_durable").read_only_phase(contract["task_id"],sha,hermes_root=hermes_root)
+            except Exception:
+                phase=None
+        if phase and phase.get("phaseVerified") is True:
+            checks=[{"kind":kind,"status":"PASS","detail":"exact verified read-only phase evidence",
+                     "evidence":[phase["evidenceRef"]]}
+                    for kind in ("run_state","artifacts","tests","review","forbidden")]
+            checks.append(_check_authorization(contract))
+        else:
+            run_check=_check_run_state(contract,hermes_root,sha)
+            if contract["authorization"]["class"] in {"none","read_only"} and run_check["status"]=="PASS":
+                run_check={"kind":"run_state","status":"UNVERIFIED","detail":"native phase evidence unavailable"}
+            checks=[run_check,
+                    *_native_evidence_checks(contract,sha,hermes_root),
+                    _check_authorization(contract)]
+    else:
+        checks: list[dict[str, Any]] = [
         _check_run_state(contract, hermes_root),
         _check_artifacts(contract, sha, hermes_root),
         _check_tests(contract, runner, hermes_root),

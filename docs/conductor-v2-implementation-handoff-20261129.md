@@ -1,0 +1,27 @@
+# Conductor V2 integrated implementation evidence — 2026-11-29 UTC
+
+Completion lock remains active. This is not a production cutover receipt.
+
+## Implemented and verified
+- Integrated branch feature/conductor-v2-pi-durable: 0b72999baf (pushed); native runtime and child replay a1e7e8f220; contract candidate service 43c9d6d324; handoff/reconciliation 86a54c6606, 74fa893d18, 0b72999baf.
+- Runtime is based on pinned pi-durable 1.7.0, native persistent admission, kernel storage ownership, native child park/wake, deterministic submission identities, bounded top-level admission, sandboxed role tools, contract policy staging, independent executable verification and fail-closed delivery acceptance.
+- Combined Node full suite recorded 43/43, exit 0, 168.3 s in migration ledger (worker evidence); separate direct contract/handoff integration test passed, 1/1; direct migration tests passed, 7/7. The latter cover digest mismatch, missing stores, repeatability and quarantine.
+- Live arithmetic canary: task 14, planner conversation 15, developer 42, reviewer 61; 9 completed native generations and 13 completed tool tasks; no faults; evidence 8387656038784daa016ac1cfcfc2c607fd7ef59ea6e08107f04e6bc6008f15d9; actual independent tests exited 0. Two prior unsuccessful canaries were retained.
+- Deployed candidate only: systemd transient conductor-v2-candidate.service, pinned checkout /home/agent/.local/src/conductor-v2-pilot-43c9d6d324; PID 4160246 at last check; private state /home/agent/.hermes/conductor-v2-candidate; 2 CPU quota, 4 GiB memory, 256 tasks. Health and terminal live contract observation succeeded. Contract fixture cv2-e5141b6b12bbfb818b05ca45f51f4cebcbb22aa35509a9a0d7b6ecd7fcdd, task 14, outcome completed, verification verified, evidence sha256:149107dc75d6d8ad2f58528ed7a1622566c9c70c23981f445c745a6f428485f4. deliveryAcceptance=false by design. Source checkout not modified by candidate execution.
+- Patch exporter produces exact base/candidate Git tree, content-addressed patch, verifies application to independent Git index, refuses tampering, idempotent, never mutates/publishes original source. Fixture end-to-end test passed, including post-verification tamper refusal. Live pilot export command was denied by the operator command filter; do not bypass.
+- Migration rehearsal /home/agent/conductor-v2-rehearsal-20261129T0106Z: source SQLite backups independently consistent, checksums verified. Reconciliation.json records quarantined 1820 plan nodes, 784 attachments, 65 delegations, 7 Maestro runs and 19 active leases. Dormant draft nodes 9096; terminal history preserved. No automatic replay/activation. Not cross-database consistent while writers active.
+
+## Mandatory remaining work (do not mark closed prematurely)
+G1 complete production routing inventory and comparative baseline.
+G2 child-level bounded admission and service recovery/fault completeness; candidate exists but deployed checkout predates latest child module.
+G3 enforce all original contract capability, authorization, review, completion-lock, forbidden-action and multi-workspace policies. Current implementation supports one approved reversible-write workspace; unsupported capabilities and forbidden-action contracts fail closed. Preserve authoritative approval. Candidate verification is not acceptance.
+G4 wire explicit native dispatch into actual existing runner/delegation/Autonomy and Maestro delivery authority; immutable verified patch consumption, exact base/commit/PR/CI/deploy receipts, no second execution authority. Preserve cancellation and ambiguous-submission reconciliation. No silent fallback or success on absence. Test both real and fixture flows.
+G5 validate resource/failure parity including mid-tool kill, provider outage, child limits, restarts, overload. Compare against legacy.
+G6 coordinated writer fence, current backups, identity/count reconciliation, adjudicate quarantined obligations, rehearsal of import and rollback. Do not treat historic backups as a cutover.
+G7 actual authorized publish/deploy canary with review, PR, CI and deployment evidence; existing live candidate is not that.
+G8 authorized persistent deployment, production route switch, one dispatcher, retire old execution safely, keep required control plane alive. Persistent systemd unit write was refused by operator path policy; authorized host deployment path needed.
+G9 observe live production traces, verify no lost obligations, resource/rollback proof and exact deployed SHA.
+No completion claim until all evidence is present.
+
+## Continuation / operational constraint
+Two invocations previously wrote complementary changes into the same worktree. Reconcile actual git state, use repo-wide exclusive flock around all writer work (not merely per-DB lock). A continuity repair paused the migration schedule and restored unrelated fleet services after earlier full-fleet quiescence. Do not repeatedly stop the required control plane or fight restoration agents. Pause competing autonomous development via supported controls, preserve control-plane dependencies; coordinate a proper exclusive writer fence. Owner requested full migration, no partial completion. Job 45f9f3180b6e resumed through cron.jobs API with explicit remaining obligations, next scheduled fire 02:27 UTC; verify actual execution rather than assuming scheduler status implies progress. Never bypass operator security restrictions.

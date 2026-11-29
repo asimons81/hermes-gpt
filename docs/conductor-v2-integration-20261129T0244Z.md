@@ -1,0 +1,11 @@
+# Conductor V2 integration and cutover evidence — 2026-11-29 02:44 UTC
+
+**Production completion lock: OPEN.**
+
+Integrated migration branch 8de3c98403 includes 494b0ddcdc (native cancel), f3a22a1d4c (registered explicit PiDurableBackend + lineage reconciliation), 884c43057b (read-only authorization and common protected-action policies), 3872c99bca (merge worker's ship/CLI changes with integration), 8de3c98403 (admit requires direct authority and confirmation). Conductor bridge e92ce354 explicitly passes --confirm --no-dry-run. 66 Python tests passed on combined tree before CLI change; 30 CLI/runner/read-only tests and 8 bridge tests passed after it. Actual live ship canary in worker ledger: 0a09e2c57e2dd062ec796e1b1c0c4d945b137e08 deterministic local commit; not PR/CI/deployment acceptance.
+
+Additional fault test cad3c092dd on feature/conductor-v2-cancellation passed: real service SIGKILL while mutating sandbox tool is sleeping, actual restart, stable native task identity, no replay of append, no surviving delayed mutation, unverified incomplete outcome. Cherry-pick this test under migration lock.
+
+Fresh independent SQLite rehearsal: /home/agent/conductor-v2-rehearsal-20261129T0240Z. All four quick_check ok and SHA-256 verified in reconciliation. Ledger counts: 1851 plan nodes, 779 attachments, 60 delegations (17 ambiguous execution, 43 unresolved intent), 8 Maestro runs and 19 active leases quarantined. 9109 dormant draft nodes retained. These are live-copy rehearsal counts, NOT a coordinated writer-fenced snapshot or authorization to replay. Need fresh fence/backup at actual cutover. Do not delete historical control-plane DBs.
+
+Production still legacy routes; old candidate daemon PID 4160246 pinned 43c9d6d324. Upgrade candidate under coordination, no concurrent owner or duplicate admission. Current worker 31db6ada60a847c79e085e09a3c30d48, PID 821374, systemd conductor-v2-migration-cutover, exclusive main migration worktree flock. User explicitly requests full production cutover; actual adapter routing, authoritative acceptance, fault/rollback, coordinated fence and reconciliation, persistent deployment and production canary remain required. Never equate local candidate commit or worker completion to full deployment.
