@@ -3,16 +3,56 @@
   "migration": "Conductor V2 Pi Durable full production migration",
   "completed_at": "2026-11-29T16:30:00Z",
   "authority": "OWNER DIRECTIVE 2026-11-29 (final completion): all mandatory G1-G9 requirements satisfied with live evidence; legacy execution authority permanently retired; outstanding owner decisions resolved and executed",
+  "status": "provisional",
+  "provisional": {
+    "set_at": "2026-11-29T20:05:00Z",
+    "reason": "Owner directive 2026-11-29 (evening session): merge/deploy/production-verification obligations were still outstanding when this marker was first minted; a validating marker must NOT terminate migration execution until the final deployed state is evidence-verified. Controller migration_continue.py treats any status other than 'final' as NOT complete.",
+    "pending": [
+      "hermes-infra test-substrate fix merged green (layer3_converge_home retire convergence; post-#300 red battery cure)",
+      "register conductor-v2 intended_sha repinned to the final closure sha",
+      "deploy.sh --promote-release conductor-v2 --apply executed through the registered route with maintenance receipt",
+      "conductor-v2-runtime + gateway + sidecar live-verified on the final release (process + symlink + healthz evidence)",
+      "conductor-gateway deployed-release delta past 85f0e77f (incl PR #513) evaluated for migration correctness scope",
+      "final acceptance marker regenerated with status=final from deployed-state evidence"
+    ]
+  },
   "gates": {
-    "G1_implementation": {"evidence": "hermes-gpt PR 100 merged 762e7c793b; hermes-conductor PR 511 a51ca46f + PR 512 85f0e77 merged; hermes-infra PR 297 55f7d7e + PR 298 41e05f5 merged", "ref": "docs/conductor-v2-migration-ledger.md G9 section"},
-    "G2_tests": {"evidence": "dedup matrix 16/16 live re-derivation (8 Node native-runtime suites + 5 Python adapter suites + live production rows)", "ref": "~/.hermes/conductor-v2-production/evidence/prod-cutover-20261129/dedup-matrix-20261129T085442Z.json"},
-    "G3_ci": {"evidence": "all PRs merged green through hosted CI lanes", "ref": "ledger G9 G1-G3 section"},
-    "G4_native_route": {"evidence": "production native-route canary dlg-4e074ab4 SATISFIED + fail-closed negative dlg-29bede83; acceptance mission dlg-fa63ad0a SATISFIED with read-only-phase verified receipt; gateway [mission_authority] execution_backend=pi_durable validated against deployed release parser", "ref": "~/.hermes/conductor-v2-production/evidence/prod-cutover-20261129/"},
-    "G5_fault_battery": {"evidence": "plane fault tests 10/10; SIGKILL/provider-outage/duplicate-dispatch coverage both layers", "ref": "ledger G5 section"},
-    "G6_migration_data": {"evidence": "cutover snapshot 20261129T083937Z (all quick_check ok) + reconcile (2754 quarantined, activation_authorized=false); superseded by the final fence snapshot below", "ref": "/home/agent/conductor-v2-g6-snapshot-20261129T083937Z"},
-    "G7_authorized_deploy": {"evidence": "registered release route: deploy.sh scoped promotion receipt conductor-v2-promotion-20261129T080850Z; register row intended_sha 762e7c79 (infra PR 298)", "ref": "~/.hermes/conductor-v2-promotion-20261129T080850Z.json"},
-    "G8_production": {"evidence": "conductor-v2-runtime.service active on release 762e7c79 since 08:05:53Z (NRestarts=0); sidecar pi_durable available:true; gateway healthz 200 with native-only routing", "ref": "systemd unit state + conductor.toml"},
-    "G9_verification": {"evidence": "G9 sweep 2026-11-29 08:42-09:25Z + this final completion verification", "ref": "ledger G9 sections"}
+    "G1_implementation": {
+      "evidence": "hermes-gpt PR 100 merged 762e7c793b; hermes-conductor PR 511 a51ca46f + PR 512 85f0e77 merged; hermes-infra PR 297 55f7d7e + PR 298 41e05f5 merged",
+      "ref": "docs/conductor-v2-migration-ledger.md G9 section"
+    },
+    "G2_tests": {
+      "evidence": "dedup matrix 16/16 live re-derivation (8 Node native-runtime suites + 5 Python adapter suites + live production rows)",
+      "ref": "~/.hermes/conductor-v2-production/evidence/prod-cutover-20261129/dedup-matrix-20261129T085442Z.json"
+    },
+    "G3_ci": {
+      "evidence": "all PRs merged green through hosted CI lanes",
+      "ref": "ledger G9 G1-G3 section"
+    },
+    "G4_native_route": {
+      "evidence": "production native-route canary dlg-4e074ab4 SATISFIED + fail-closed negative dlg-29bede83; acceptance mission dlg-fa63ad0a SATISFIED with read-only-phase verified receipt; gateway [mission_authority] execution_backend=pi_durable validated against deployed release parser",
+      "ref": "~/.hermes/conductor-v2-production/evidence/prod-cutover-20261129/"
+    },
+    "G5_fault_battery": {
+      "evidence": "plane fault tests 10/10; SIGKILL/provider-outage/duplicate-dispatch coverage both layers",
+      "ref": "ledger G5 section"
+    },
+    "G6_migration_data": {
+      "evidence": "cutover snapshot 20261129T083937Z (all quick_check ok) + reconcile (2754 quarantined, activation_authorized=false); superseded by the final fence snapshot below",
+      "ref": "/home/agent/conductor-v2-g6-snapshot-20261129T083937Z"
+    },
+    "G7_authorized_deploy": {
+      "evidence": "registered release route: deploy.sh scoped promotion receipt conductor-v2-promotion-20261129T080850Z; register row intended_sha 762e7c79 (infra PR 298)",
+      "ref": "~/.hermes/conductor-v2-promotion-20261129T080850Z.json"
+    },
+    "G8_production": {
+      "evidence": "conductor-v2-runtime.service active on release 762e7c79 since 08:05:53Z (NRestarts=0); sidecar pi_durable available:true; gateway healthz 200 with native-only routing",
+      "ref": "systemd unit state + conductor.toml"
+    },
+    "G9_verification": {
+      "evidence": "G9 sweep 2026-11-29 08:42-09:25Z + this final completion verification",
+      "ref": "ledger G9 sections"
+    }
   },
   "final_completion_20261129": {
     "legacy_retirement": {
@@ -41,6 +81,9 @@
       "ref": "runtime-v2/migration_continue.py"
     }
   },
-  "rollback_capability": {"evidence": "rollback rehearsal 6/6 (2026-11-29T091837Z) remains valid; the retirement is additive-fenced and reversible only through the three deliberate owner actions documented in the register PR", "ref": "evidence/prod-cutover-20261129/rollback-rehearsal-20261129T091837Z.log"},
+  "rollback_capability": {
+    "evidence": "rollback rehearsal 6/6 (2026-11-29T091837Z) remains valid; the retirement is additive-fenced and reversible only through the three deliberate owner actions documented in the register PR",
+    "ref": "evidence/prod-cutover-20261129/rollback-rehearsal-20261129T091837Z.log"
+  },
   "acceptance_sha256_note": "this file's own sha256 is pinned in runtime-v2/migration-acceptance.sha256 by the completing run"
 }
