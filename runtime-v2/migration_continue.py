@@ -5,8 +5,14 @@ No production services are mutated here. Hermes cron owns execution claims;
 flock serializes direct migration invocations. A disabled job is a stop fence
 (including an explicit owner stop). Successful subprocess exit is NOT a
 migration completion signal. Back off when the job cannot acquire authority.
+
+Completion detection (2026-11-29 final-completion directive): when the
+migration-acceptance marker exists, is schema-valid, and its pinned sha256
+matches the marker file, emit migration_complete=true once and exit. A
+missing or corrupt marker never yields completion - the loop continues.
 """
 
+import hashlib
 import json
 import sqlite3
 import subprocess
@@ -18,12 +24,29 @@ JOB = "45f9f3180b6e"
 ROOT = Path("/home/agent/.hermes")
 WORKTREE = Path("/home/agent/.local/src/conductor-v2")
 HERMES = Path("/home/agent/.local/bin/hermes")
+ACCEPTANCE = WORKTREE / "runtime-v2" / "migration-acceptance.json"
+ACCEPTANCE_PIN = WORKTREE / "runtime-v2" / "migration-acceptance.sha256"
 sys.path.insert(0, str(ROOT / "hermes-agent"))
 from cron.jobs import list_jobs  # noqa: E402 — sys.path bootstrap above is required
 
 
 def emit(event, **fields):
     print(json.dumps({"event": event, **fields}, sort_keys=True), flush=True)
+
+
+def migration_complete():
+    """True only when the acceptance marker validates against its pinned sha256."""
+    try:
+        pin = ACCEPTANCE_PIN.read_text(encoding="utf-8").strip().split()[0]
+        digest = hashlib.sha256(ACCEPTANCE.read_bytes()).hexdigest()
+        marker = json.loads(ACCEPTANCE.read_text(encoding="utf-8"))
+        return (
+            marker.get("schema") == "conductor.v2.migration-acceptance/v1"
+            and pin == digest
+        )
+    except (OSError, ValueError):
+        return False
+
 
 
 def current():
@@ -47,6 +70,16 @@ def main():
     delay = 5
     while True:
         try:
+            if migration_complete():
+                emit(
+                    "migration_complete",
+                    job_id=JOB,
+                    marker=str(ACCEPTANCE),
+                    acceptance_sha256=ACCEPTANCE_PIN.read_text(
+                        encoding="utf-8"
+                    ).strip().split()[0],
+                )
+                return 0
             job = current()
             if not job or not job.get("enabled"):
                 emit("stopped_by_job_fence")

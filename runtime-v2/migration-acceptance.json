@@ -1,0 +1,46 @@
+{
+  "schema": "conductor.v2.migration-acceptance/v1",
+  "migration": "Conductor V2 Pi Durable full production migration",
+  "completed_at": "2026-11-29T16:30:00Z",
+  "authority": "OWNER DIRECTIVE 2026-11-29 (final completion): all mandatory G1-G9 requirements satisfied with live evidence; legacy execution authority permanently retired; outstanding owner decisions resolved and executed",
+  "gates": {
+    "G1_implementation": {"evidence": "hermes-gpt PR 100 merged 762e7c793b; hermes-conductor PR 511 a51ca46f + PR 512 85f0e77 merged; hermes-infra PR 297 55f7d7e + PR 298 41e05f5 merged", "ref": "docs/conductor-v2-migration-ledger.md G9 section"},
+    "G2_tests": {"evidence": "dedup matrix 16/16 live re-derivation (8 Node native-runtime suites + 5 Python adapter suites + live production rows)", "ref": "~/.hermes/conductor-v2-production/evidence/prod-cutover-20261129/dedup-matrix-20261129T085442Z.json"},
+    "G3_ci": {"evidence": "all PRs merged green through hosted CI lanes", "ref": "ledger G9 G1-G3 section"},
+    "G4_native_route": {"evidence": "production native-route canary dlg-4e074ab4 SATISFIED + fail-closed negative dlg-29bede83; acceptance mission dlg-fa63ad0a SATISFIED with read-only-phase verified receipt; gateway [mission_authority] execution_backend=pi_durable validated against deployed release parser", "ref": "~/.hermes/conductor-v2-production/evidence/prod-cutover-20261129/"},
+    "G5_fault_battery": {"evidence": "plane fault tests 10/10; SIGKILL/provider-outage/duplicate-dispatch coverage both layers", "ref": "ledger G5 section"},
+    "G6_migration_data": {"evidence": "cutover snapshot 20261129T083937Z (all quick_check ok) + reconcile (2754 quarantined, activation_authorized=false); superseded by the final fence snapshot below", "ref": "/home/agent/conductor-v2-g6-snapshot-20261129T083937Z"},
+    "G7_authorized_deploy": {"evidence": "registered release route: deploy.sh scoped promotion receipt conductor-v2-promotion-20261129T080850Z; register row intended_sha 762e7c79 (infra PR 298)", "ref": "~/.hermes/conductor-v2-promotion-20261129T080850Z.json"},
+    "G8_production": {"evidence": "conductor-v2-runtime.service active on release 762e7c79 since 08:05:53Z (NRestarts=0); sidecar pi_durable available:true; gateway healthz 200 with native-only routing", "ref": "systemd unit state + conductor.toml"},
+    "G9_verification": {"evidence": "G9 sweep 2026-11-29 08:42-09:25Z + this final completion verification", "ref": "ledger G9 sections"}
+  },
+  "final_completion_20261129": {
+    "legacy_retirement": {
+      "units_retired": "18 unit files moved to ~/.config/systemd/user.retired-legacy-execution-20261129 (9 services + 9 timers incl. evidence-janitor family) with residue-retired deploy-ledger rows; register canonicalized in hermes-infra PR 300 (managed rows removed, 19 retire residue rows, census families reconciled); host check.sh PASS=171 DRIFT=0 ERR=0",
+      "spool_fenced": "conductor-delegate-spool stopped 15:44Z; restart-fenced by ConditionPathExists drop-in conditioned on the provenance-bearing marker ~/.hermes/LEGACY-EXECUTION-RETIRED-20261129.json (restart-tested no-op)",
+      "evidence": "~/.hermes/conductor-v2-production/evidence/prod-cutover-20261129/legacy-*.json + hermes-infra PR 300"
+    },
+    "obligation_dispositions": {
+      "governance_runs": "5 superseded/preserved-terminal with policy_decisions rows (lrs-*, kind=legacy-retirement-supersession); +6 in-flight A4 remediation runs superseded; 0 running remain",
+      "leases": "19 stale active leases -> expired (all expires_at long past; last renewal 14:33:09Z pre-fence); 0 active remain",
+      "attempts": "8 open -> failed (not_performed, honest); 0 open remain",
+      "delegations": "43 reserved legacy cancelled (authority-plane precedent pattern) + 10 in-flight legacy contained (delegation.force_terminal running/reconciling -> cancelled/contained, 578-row precedent); 0 legacy nonterminal remain; 17 pi_durable reserved rows are V2-native dormant reservations (untouched)",
+      "evidence": "legacy-delegation-cancellations-20261129T154047Z.json, legacy-delegation-containment-2026-11-29T160124.4.json, legacy-retirement-dispositions-primary-20261129T155600Z.json, legacy-retirement-dispositions-amendment-2026-11-29T155625.4.json"
+    },
+    "writer_fence": {
+      "quiescence_proof": "maestro-engineering.db max(updated_at) identical across a 90s window after stopping the spool, outcome-sweep timer, maestro sweeps, and the fork-maintenance legacy conductor maintenance-run (PID 3150189, SIGTERM, clean exit)",
+      "note": "delegations.db remains open by the sidecar (V2 authority plane, preserved by design); the fence covers legacy writers only"
+    },
+    "cross_database_consistency": {
+      "fence_snapshot": "/home/agent/conductor-v2-fence-snapshot-20261129T160000Z (missions/delegations/maestro/events via runtime-v2/migration_snapshot.py: quick_check ok + sha256 manifest; conductor.db added as a digested extra source; delegations copy re-pinned after mirroring the 10 final sweep folds)",
+      "reconcile": "/home/agent/conductor-v2-fence-reconcile-20261129T160000Z.json: fence_census {legacy_delegations_nonterminal:0, maestro_attempts_open:0, maestro_leases_active:0, maestro_runs_running:0} -> cross_database_consistent=true, activation_authorized=false (closure of the retired authority, never a replay authorization); quarantine remainder is dormant history only (1972 draft plan_nodes, 789 attachments) preserved in the verified snapshots",
+      "tool_change": "runtime-v2/migration_reconcile.py extended (V2-native pi_durable filter + fence-census closure gate) with tests: test_migration_reconcile.py 9/9, test_migration_snapshot.py green"
+    },
+    "controller_fix": {
+      "change": "migration_continue.py now reads this marker (runtime-v2/migration-acceptance.json), validates schema + acceptance sha256 (sidecar file), emits migration_complete=true once, and exits the resume loop; a corrupt/absent marker leaves the loop behavior unchanged (fail-open to continued migration, never false completion)",
+      "ref": "runtime-v2/migration_continue.py"
+    }
+  },
+  "rollback_capability": {"evidence": "rollback rehearsal 6/6 (2026-11-29T091837Z) remains valid; the retirement is additive-fenced and reversible only through the three deliberate owner actions documented in the register PR", "ref": "evidence/prod-cutover-20261129/rollback-rehearsal-20261129T091837Z.log"},
+  "acceptance_sha256_note": "this file's own sha256 is pinned in runtime-v2/migration-acceptance.sha256 by the completing run"
+}

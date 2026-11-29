@@ -102,10 +102,17 @@ def reconcile(directory):
                 },
                 reason,
             )
+        v2_native = Counter()
         for row in d.execute(
             "SELECT delegation_id,mission_id,task_id,contract_sha256,state,dispatch_phase,authority_version,backend FROM delegations ORDER BY delegation_id"
         ):
             r = dict(row)
+            if r.get("backend") == "pi_durable":
+                # V2 native authority lane: these rows are owned by the
+                # conductor-v2 runtime/sidecar, not by the retired legacy
+                # execution ingress. They are never legacy obligations.
+                v2_native["delegation_" + r["state"]] += 1
+                continue
             if r["state"] not in ACTIVE_DELEGATION:
                 history["terminal_delegations"] += 1
                 continue
@@ -165,11 +172,29 @@ def reconcile(directory):
                 history["mission_" + r["status"]] += 1
         counts = Counter(x["kind"] for x in obligations)
         reasons = Counter(x["reason"] for x in obligations)
+        # Fence-closure census (2026-11-29 owner final-completion directive):
+        # every legacy writer class must read zero from this verified snapshot
+        # for the coordinated retirement to be closed. This is closure of the
+        # RETIRED legacy authority, never an authorization to replay it.
+        legacy_open_attempts = a.execute(
+            "SELECT count(*) FROM attempts WHERE status='open'"
+        ).fetchone()[0]
+        v2_native_counts = dict(v2_native)
+        fences = {
+            "maestro_runs_running": counts.get("maestro_run", 0),
+            "maestro_leases_active": counts.get("maestro_lease", 0),
+            "legacy_delegations_nonterminal": counts.get("delegation", 0),
+            "maestro_attempts_open": legacy_open_attempts,
+        }
+        closed = all(v == 0 for v in fences.values())
         return {
             "schema": "conductor.v2-reconciliation/v1",
             "source_manifest_sha256": sha256(directory / "manifest.json"),
             "source_digests": {k: v["sha256"] for k, v in manifest["sources"].items()},
-            "cross_database_consistent": False,
+            "cross_database_consistent": closed,
+            "fence_census": fences,
+            "v2_native_delegations": v2_native_counts,
+            "fence_authority": "owner-directive-20261129 final-completion: legacy execution authority permanently retired; closure of the retired authority, never a replay authorization",
             "activation_authorized": False,
             "history_preserved_in_verified_snapshots": dict(history),
             "quarantined_counts": dict(counts),

@@ -36,6 +36,8 @@ class ReconcileTests(unittest.TestCase):
                 INSERT INTO runs VALUES('r','running','p','act','base'),('done','completed','p',NULL,'base');
                 CREATE TABLE run_leases(run_id,owner_id,epoch,expires_at,state);
                 INSERT INTO run_leases VALUES('r','owner',1,123,'active'),('done','owner',2,100,'released');
+                CREATE TABLE attempts(id,run_id,action_id,seq,status);
+                INSERT INTO attempts VALUES('a1','r','act',1,'failed');
             """,
             "events": "CREATE TABLE event_processed_ids(id);",
         }
@@ -43,6 +45,12 @@ class ReconcileTests(unittest.TestCase):
             with sqlite3.connect(self.root/(label+".sqlite")) as c:
                 c.executescript(schemas[label])
         self.manifest={"sources":{label:{"file":label+".sqlite","sha256":sha256(self.root/(label+".sqlite"))} for label in SOURCES}}
+        (self.root/"manifest.json").write_text(json.dumps(self.manifest))
+
+    def _repin(self):
+        """Re-pin manifest digests after deliberately mutating fixture DBs."""
+        for label in SOURCES:
+            self.manifest["sources"][label]["sha256"] = sha256(self.root/(label+".sqlite"))
         (self.root/"manifest.json").write_text(json.dumps(self.manifest))
 
     def test_quarantine_and_repeatability(self):
@@ -57,6 +65,38 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(first["quarantined_counts"]["maestro_lease"],1)
         self.assertTrue(all(not row["executionAuthorized"] for row in first["obligations"]))
         self.assertIn("terminal_parent_with_nonterminal_node",first["quarantine_reasons"])
+        self.assertFalse(first["fence_census"]["maestro_attempts_open"])
+
+    def test_v2_native_delegations_never_legacy_obligations(self):
+        with sqlite3.connect(self.root/"delegations.sqlite") as c:
+            c.execute("INSERT INTO delegations VALUES('v2a','open','t3','c','reserved','invoking',2,'pi_durable')")
+            c.execute("INSERT INTO delegations VALUES('v2b','open','t4','c','running','invoking',2,'pi_durable')")
+        self._repin()
+        second=reconcile(self.root)
+        self.assertEqual(second["quarantined_counts"]["delegation"],1)  # the legacy 'fleet' row only
+        self.assertEqual(second["v2_native_delegations"],{"delegation_reserved":1,"delegation_running":1})
+        ids=[o["identity"] for o in second["obligations"] if o["kind"]=="delegation"]
+        self.assertEqual(ids,["a"])
+
+    def test_closed_fence_sets_cross_database_consistent(self):
+        # terminalize every legacy writer class in the fixture
+        with sqlite3.connect(self.root/"missions.sqlite") as c:
+            c.execute("UPDATE plan_nodes SET state='completed'")
+            c.execute("UPDATE attachments SET state='succeeded'")
+            c.execute("UPDATE missions SET status='completed'")
+        with sqlite3.connect(self.root/"delegations.sqlite") as c:
+            c.execute("UPDATE delegations SET state='cancelled'")
+        with sqlite3.connect(self.root/"maestro.sqlite") as c:
+            c.execute("UPDATE runs SET status='superseded'")
+            c.execute("UPDATE run_leases SET state='expired'")
+            c.execute("UPDATE attempts SET status='failed'")
+        self._repin()
+        closed=reconcile(self.root)
+        self.assertEqual(closed["fence_census"],{
+            "maestro_runs_running":0,"maestro_leases_active":0,
+            "legacy_delegations_nonterminal":0,"maestro_attempts_open":0})
+        self.assertTrue(closed["cross_database_consistent"])
+        self.assertFalse(closed["activation_authorized"])  # closure never authorizes replay
 
     def test_digest_mismatch_refuses_activation(self):
         with sqlite3.connect(self.root/"missions.sqlite") as c:

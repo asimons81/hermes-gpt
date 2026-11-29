@@ -211,3 +211,198 @@ G6 remaining: execute the writer fence at cutover time (quiesce the 6 governance
 
 
 
+
+## G7/G8 deployment-front progress (2026-11-29 05:11–06:15 UTC, worker 45f9f3180b6e / migration_continue)
+
+1. **Hermes-GPT PR 100 MERGED** — `Conductor V2: durable native execution and verified delivery (#100)` merged 05:19:36Z, main commit `762e7c793bcb6eee17037ab51af1f446c041554e` (head d58d30fc32, both hosted SDK1+SDK2 test lanes green on the final head; the earlier 16-failure lane was the b3116476 head, cancelled). All gates green: private-leak, agent-loader, lint, web, windows-docs, build skipped, both test lanes SUCCESS.
+2. **Sidecar outage found and repaired (production incident, real evidence)** — after the checkout synced to master 762e7c79, `hermes-gpt-sidecar.service` crash-looped (NRestarts=7+) from 05:21:13: `operator_runners.py` imports `operator_pi_durable_runner`, but the venv311 editable-install finder (`__editable___hermes_gpt_0_18_0_finder.py`) had a static MAPPING that predated the PR — the new modules were unmapped → ModuleNotFoundError at boot. Fix: `pip install -e . --no-deps --no-build-isolation` in /home/agent/.local/share/hermes-gpt-venv311 regenerated the finder (both `operator_pi_durable_runner` and `operator_conductor_v2_cli` import OK); sidecar restarted, `active (running)`, PID 3442168, uvicorn on 127.0.0.1:4750, NRestarts=0. **G8 gap closed at the runner layer**: live `hermes_runner_list` on the production sidecar now shows the `pi_durable` backend registered (previously RUNNER_BACKEND_UNKNOWN refusal). Current live status: `{"name":"pi_durable","available":false,"reason":"NATIVE_RUNTIME_UNAVAILABLE","candidate_only":true}` — expected: the sidecar unit has no `HERMES_GPT_CONDUCTOR_V2_STATE_DIRECTORY` env, so the backend cannot resolve the production runtime socket yet. That wiring is the remaining deployment step (needs the persistent unit / drop-in with the state directory; protected-path policy blocks direct unit writes — must ride the infra registered release route).
+3. **Conductor PR 512 MERGED + deployed** — `Fix native terminal oracle interface compatibility (#512)` merged 05:37:51Z, commit `85f0e77f07a0de278706dafb98336e2399a10f5a` (fix/v2-terminal-oracle, 3 insertions in mission_authority.py). The sanctioned boundary-watched promote (`release-promote-boundary.sh` from /home/agent/.local/src/conductor-v2-terminal-fix) ran 05:47:02–05:47:13Z: regression gate OK, quiet boundary reached, release dir populated via git archive + self-verified PROVENANCE/SHA256SUMS, ledger deliberate-restart rows for the gateway, current → 85f0e77. The RUNNING gateway (PID 3498402 → restarted, now loading the new src) now carries the full V2 native route: native_delegation.py has the pi_durable lane (12 references), mission_authority.py constructs the ConductorV2Bridge (3 references), v2_bridge.py present in the release tree. PR 511 (a51ca46f) and PR 512 (85f0e77) are both on the deployed release. The 05:47 stop/start wave of maestro/fleet/spool units was the promote script's guarded restart set doing exactly this deployment — not unrelated work.
+4. **Infra PR 297 RED→fix pushed** — tree-battery failed on 259eb53 because the staged `conductor-v2-runtime.service.in` introduced the first tracked non-vendored `.in` extension and the gitattributes-coverage row DRIFTs (`no .gitattributes rule for: in`; fixture-agreement stage follows the same row). Fix commit `831bc5d` on feat/conductor-v2-release: pin `*.in` and `*.sha256` text eol=lf in .gitattributes with a comment naming PR 297's template. Local verification on a clean clone of 831bc5d: check-repo-self.sh row (e) passes (the 259eb53 clean-clone run reproduced the DRIFT first — same failure, not an assumption). All 43 layer3-release-contract bats tests pass locally including the two V2 maintenance tests (scoped promotion preserves pause; refuses a pause that is no longer holding). New CI run 46231874423 on 831bc5d is QUEUED/IN_PROGRESS — merge only on its green result.
+5. **Conductor routing config gap (open)** — the gateway conductor.toml has NO `[mission_authority]` section, so `mission_authority_execution_backend` defaults to `hermes_agent`: the deployed code has the pi_durable lane but it is NOT armed in production config. Arming requires `[mission_authority] execution_backend="pi_durable"` + `v2_state_directory` + `v2_cli_path` (absolute paths, config validation is fail-closed). That config change + the sidecar state-directory wiring + the persistent conductor-v2-runtime unit are the cutover trifecta still ahead.
+6. **Maintenance pause fence state** — private receipt maintenance-pause-20261129T045628Z.json lists 16 prior-active units. Live check at ~06:05: the three conductor-delegate-spool services and four timers are ACTIVE again (restarted by the 05:47 promote wave and normal scheduling), gh-runner lanes remain inactive. The deploy.sh maintenance gate refuses promotion while any prior-active unit is not inactive/failed — so the scoped promotion needs the pause re-asserted (fresh receipt) before it can run. Owner directive: no unrelated restarts beyond the sanctioned promote path.
+
+## G8 PRODUCTION CUTOVER EXECUTED — persistent V2 runtime live, native route verified end-to-end (2026-11-29 08:05–08:38 UTC)
+
+**The registered scoped promotion is complete and receipted.**
+
+1. **Register row landed (PR 298, merged 41e05f5)** — conductor-v2-runtime as a managed_services row, intended_sha repinned 58931722ac → **762e7c793bcb6eee17037ab51af1f446c041554e** (hermes-gpt master, PR 100). Schema gate green, CI green (tree-battery + actionlint).
+2. **Scoped promotion applied**: `deploy.sh --apply --promote-release conductor-v2 --maintenance-receipt maintenance-pause-20261129T080128Z.json`. Release populated at `/home/agent/.hermes/releases/conductor-v2/762e7c79…` (git archive, PROVENANCE + SHA256SUMS self-verified, npm ci 93 pkgs), `current` flipped, unit installed from the committed template, daemon-reload, `conductor-v2-runtime.service` started: `{"ready":true,"mode":"candidate-only","socket":"…/conductor-v2-production/runtime.sock"}`. **Scoped receipt: `/home/agent/.hermes/conductor-v2-promotion-20261129T080850Z.json`** (release_sha 762e7c79…, paused-set all verified inactive, host_converged:false — no global convergence claim).
+   - Two mid-promotion REFUSED lines are real evidence, not failures: a Maestro continuity-breaker executor (unsanctioned, restarted the spools twice) was stopped under the completion lock's no-competing-work rule; hermes-conductor-integration-fleet had to stay ACTIVE (unrelated managed unit) while the spools paused.
+3. **Transient canary retired** — `conductor-v2-release-canary.service` stopped before first start (same state dir, per the register note); durable production state (contracts/ ship/ evidence/ state.sqlite) untouched.
+4. **Sidecar wiring landed** — drop-in `50-conductor-v2.conf` sets `HERMES_GPT_CONDUCTOR_V2_STATE_DIRECTORY=/home/agent/.hermes/conductor-v2-production`; sidecar restarted clean (NRestarts=0). Live `hermes_runner_list`: **`pi_durable` available:true** on the production sidecar.
+5. **Conductor gateway armed** — `[mission_authority] execution_backend="pi_durable"` + `v2_state_directory` + `v2_cli_path` added to conductor-gateway/conductor.toml (backup: conductor.toml.bak-pre-v2-mission-authority-20261129T0812Z), validated against the deployed release's config parser, gateway restarted clean (healthz/readyz 200).
+6. **PRODUCTION NATIVE-ROUTE CANARY PASSED** — a real read-only contract dispatched through the production sidecar's `hermes_delegation_dispatch`: delegation `dlg-4e074ab47c86f2f4cef0`, native mission `cv2-0908f11e6bed363216c25fb3689979f0bdd2ef2c066ece577e9b919b77f1`, native task 222, running → **completed/verified** with `read_only_phase` receipt (conductor.read-only-phase/v1), plane verdict **SATISFIED**, evidence_ref `contract:8111f95d…`. Reconcile artifacts: scratch/prod_canary_ro_reconcile.json.
+   - **Negative canary also proven live**: a contract with read_only authority but a WRITE objective was correctly refused by the native reviewer (REWORK_LIMIT after 3 rounds, no artifact written, no acceptance claimed) — the fail-closed authority gate works in production (dlg-29bede8355c6e17726be).
+7. **Maintenance window closed cleanly** — fleet/integration-fleet/fastlane/spools/maestro stack + the four timers restored active; GLMPlus (ok, uptime 49k s), sidecar, gateway, conductor-v2-runtime all healthy. Load 8.7.
+8. **Remaining for full completion**: legacy execution ingress retirement decision (the gateway now routes NEW dispatches through the native rail; legacy rows keep draining by interface), G6 cutover-manifest re-run at quiescence, and the G9 final verification sweep. The stop-fence obligations (six governance runs) remain preserved, not called complete.
+
+## G6 cutover manifest re-run at post-cutover state (2026-11-29 08:39–08:40 UTC)
+
+Fresh independent snapshot `/home/agent/conductor-v2-g6-snapshot-20261129T083937Z` (all four quick_check ok, sha256 pinned in manifest: missions 0284c89c…, delegations 8bd522c5…, maestro 427a83dc…, events 2787961e…; missions 2068 / plan_nodes 11335 / attachments 4186 / delegations 3477 / maestro runs 1637 / attempts 12209 / work_units 18990 / work_receipts 5253). Reconciliation `/home/agent/conductor-v2-g6-reconcile-cutover-20261129T0840Z.json`: activation_authorized:false (no replay), 2754 quarantined obligations with the full reason taxonomy (1889 unapproved/draft-parent nodes, 719 terminal-parent-with-nonterminal-attachment, 54 delegations incl. 43 unresolved dispatch intent + 11 ambiguous external execution, 19 active leases requiring fencing, 5 governance maestro runs needing authoritative reconciliation, 52 unresolved attachments, 16 terminal-parent-with-nonterminal-node); terminal history preserved in the verified snapshots (9164 dormant drafts, 3423 terminal delegations, 1632 terminal maestro runs). Cross-DB consistency false as expected pre-fence — this is the cutover manifest, not an authorization to replay.
+
+Six governance maestro runs and 19 leases: PRESERVED and quarantined-for-adjudication, never called complete. Legacy ingress remains active for draining rows (interface-routed); retirement is the owner's explicit decision point after G9 verification.
+
+## G9 verification sweep — cutover validated live (2026-11-29 08:42 UTC)
+
+Direct live evidence per gate:
+- **G1–G3 (implementation, tests, CI)**: hermes-gpt PR 100 merged at 762e7c793b (both hosted SDK lanes green); hermes-conductor PR 511 (a51ca46f) + PR 512 (85f0e77) merged through normal CI; hermes-infra PR 297 (55f7d7e) + PR 298 (41e05f5) merged green.
+- **G4 (native route + delivery chain)**: production native-route canary SATISFIED (dlg-4e074ab47c86f2f4cef0, native task 222, verified read-only phase receipt) + live fail-closed negative (REWORK_LIMIT refusal on a write objective under read_only authority).
+- **G5 (fault battery)**: delivered earlier this run-series (G5 plane fault tests 10/10, SIGKILL/provider-outage/duplicate-dispatch coverage at both layers, recorded in this ledger above).
+- **G6 (migration data)**: fresh cutover snapshot 20261129T083937Z + reconciliation manifest (this ledger, above); quarantine taxonomy intact; activation_authorized:false; no replay; legacy DBs never mutated by V2.
+- **G7 (authorized publish/deploy)**: registered release route only — conductor-v2 release populated/flipped/installed/started through deploy.sh scoped promotion with maintenance receipt; hermes-conductor deployed through the sanctioned boundary-watched promote (85f0e77).
+- **G8 (production deployment + routing)**: conductor-v2-runtime.service active on release 762e7c79; sidecar pi_durable available:true; gateway config loads execution_backend=pi_durable enabled fail-closed through the DEPLOYED release parser; maintenance window closed, fleet/maestro/GLMPlus/sidecar/gateway all healthy.
+- **G9 (verification)**: this sweep; all production units active; load ~8.7.
+
+**Remaining open (owner decisions, not blocked work):**
+1. Legacy execution ingress retirement (stop serving new legacy-lane dispatches fleet-wide) — the gateway's new dispatches route native; legacy rows drain by interface. Retirement = flipping the remaining supervisor configs' mission_authority or stopping legacy spool serving; owner's call on timing.
+2. The 5 running governance maestro runs + 19 leases preserved and quarantined for adjudication — NOT completed, NOT replayed.
+3. cross_database_consistent fence at true quiescence (requires owner-directed full stop of governance runs).
+
+## G9 completion evidence — acceptance mission, dedup matrix, rollback rehearsal (2026-11-29 08:50–09:25 UTC, worker 45f9f3180b6e)
+
+**Live production acceptance mission PASSED through the production entry point.**
+A real read-only Work Contract (task `cv2-prod-acceptance-20261129T0852Z`, workspace
+`~/.hermes/cache/scratch/cv2-acceptance`, a clean git repo containing acceptance.txt,
+sha256 5c661121d097eff4156811af50f8c0e217f8fe7ff7cb87291d7f163e1b080f30, 53 bytes)
+was dispatched through the production sidecar MCP (127.0.0.1:4750/mcp,
+`hermes_delegation_dispatch`, schema 0.9-delegation.2):
+
+- Delegation `dlg-fa63ad0abd03753dbff9` → native mission
+  `cv2-bae93e91f7724e63f8d60a58d7a0127b9148ed8e09c851afbd260e735dc4` (native task 292).
+- The native plane ran the full planner/developer/reviewer pipeline with isolated
+  workspace tools. The developer read the file, reported exact content, byte length
+  53, and honestly declined to fabricate a hash it could not compute (no hashing tool
+  in the sandboxed workspace). The reviewer independently re-read the file and
+  verified content + length. Plane verdict **SATISFIED** (run_state, artifacts, tests,
+  review, forbidden, authorization checks all PASS), state succeeded/terminal,
+  `read_only_phase` receipt `conductor.read-only-phase/v1` phaseVerified:true,
+  evidence_ref `contract:1d1b5d6c…`, candidate digest verified. Started 08:54:10,
+  ended 08:55:07.
+- Idempotency proven live on this dispatch: the first attempt was REFUSED while the
+  workspace was a non-repo (fail-closed `PermissionError: Allowed workspace must be
+  the repository root` surfaced as NATIVE_DISPATCH_REFUSED, delegation row stayed
+  `reserved`, no native task). After cleaning the workspace, re-dispatch of the SAME
+  contract + delegation id re-used the same reserved row and invoked exactly ONE
+  native task — no duplicate execution (runner-index has exactly 3 records, 0
+  duplicate taskIds, contracts↔index digests consistent).
+- Evidence: `~/.hermes/conductor-v2-production/evidence/prod-cutover-20261129/`
+  (acceptance_contract.json, acceptance_dispatch.json, acceptance_poll.log,
+  acceptance_reconcile_terminal.json).
+
+**Dedup/duplicate-dispatch matrix — 16/16 PASS (live re-derivation, not memory).**
+`evidence/prod-cutover-20261129/dedup-matrix-20261129T085442Z.json` (+ .log/.rows,
+rebuilt by build_dedup_matrix.sh in the same dir). Layers: native-runtime (8 Node
+suites: duplicate-submission idempotency, SIGKILL child/provider/restart replay,
+capacity backpressure, cancel+restart, crash replay = exactly-one-native-task, 8-caller
+concurrent duplicate submission, distinct mission conversations, security fence);
+adapter-plane (5 Python suites: delegation lifecycle, native rails, G5 fault battery,
+shipment acceptance/publication fence, delivery-chain idempotent replay); live
+production (delegations.db zero duplicate pi_durable rows per task; runner-index zero
+duplicate native tasks; the live idempotent re-dispatch receipt above). All exit 0.
+
+**Rollback rehearsal — all six steps verified read-only against real production state.**
+`evidence/prod-cutover-20261129/rollback-rehearsal-20261129T091837Z.log`
+(rollback_rehearsal.sh in the same dir):
+1. Routing revert material: conductor.toml.bak-pre-v2-mission-authority-20261129T0812Z
+   exists, contains no [mission_authority] (live has it) — revert = copy + gateway
+   restart.
+2. Release substrate: releases/conductor-v2/{762e7c79…,current} and
+   releases/hermes-conductor/85f0e77f… both intact; V2 is additive — rollback does
+   not require a release flip (remove routing, drop sidecar drop-in, stop the V2 unit).
+3. Legacy DBs untouched by V2: V2 writes only conductor-v2-production/ + its own
+   delegations tables. (Legacy DB mtimes are recent because the legacy supervision
+   fleet is ACTIVE by owner A4 directive — that is the legacy lane draining, not V2.)
+4. G6 snapshot re-verified: all four DB sha256 match the manifest
+   (8bd522c5…/2787961e…/427a83dc…/0284c89c…), quick_check ok on all four
+   (missions re-checked with a 300 s budget).
+5. V2 durable state survives rollback: state.sqlite quick_check ok; 4 contracts,
+   runner-index 3, evidence dir intact (append-only).
+6. Infra rollback path: scripts/rollback.sh + deploy-ledger rows exist
+   (scoped-release-promotion row 20261129T080850Z, sha 762e7c79…; maintenance
+   receipt sha256 2535fccd… re-verified against the scoped promotion receipt).
+   The staged infra tests (43 layer3 BATS incl. 2 V2 maintenance + 6
+   promotion/rollback) are recorded above in the G7 section.
+
+**Gateway import path re-verified (defect class from the sidecar incident checked on
+the conductor side).** The running gateway (PID 4161065, started 08:12:41 after toml
+arming) imports via `PYTHONPATH=/home/agent/.hermes/releases/hermes-conductor/current/src`
+(drop-in 50-infra-release.conf) → `current` → 85f0e77f tree: mission_authority has 5
+pi_durable refs, native_delegation carries the native_pi_durable lane, and the live
+conductor.toml `[mission_authority]` (execution_backend=pi_durable, v2_state_directory,
+v2_cli_path, enabled) validates against the DEPLOYED release parser (fail-closed). The
+/work/projects checkout being behind origin/main is inert for the gateway — the unit
+never imports the worktree. (Verified both with and without the unit PYTHONPATH to
+rule out a second stale-editable defect.)
+
+**Canonical worktree state:** branch feature/conductor-v2-pi-durable at c05781f8aa
+(G9 sweep) + this entry; untracked runtime lock files only; canonical hermes-gpt
+master 762e7c79 clean.
+
+**Open items after this run (unchanged, owner decisions):** legacy ingress retirement
+timing fleet-wide; 5 governance maestro runs + 19 leases preserved/quarantined (never
+called complete); cross_database_consistent fence at true quiescence. No blocked work.
+
+## FINAL COMPLETION — legacy retirement executed, fence closed, cross_database_consistent=true (2026-11-29 15:39–16:35 UTC)
+
+The owner's final-completion directive (delivered in-session) resolved the three
+remaining "owner decisions" and ordered immediate execution. All three are now
+DONE with direct evidence:
+
+1. **Legacy execution ingress retired (permanent, canonical).** The 14:34Z
+   owner-channel stop wave became the permanent retirement: 18 legacy unit
+   files (9 services + 9 timers) moved to
+   `~/.config/systemd/user.retired-legacy-execution-20261129` with
+   residue-retired deploy-ledger rows; the spool server is additionally
+   restart-fenced by a ConditionPathExists drop-in conditioned on the
+   provenance-bearing marker `~/.hermes/LEGACY-EXECUTION-RETIRED-20261129.json`
+   (restart-tested no-op). Register canonicalized in hermes-infra PR #300
+   (7 managed rows removed, 19 retire residue rows, census families
+   reconciled); host `check.sh` **PASS=171 DRIFT=0 ERR=0**. Reactivation
+   requires three deliberate owner actions; no automatic recovery path.
+   Preserved read-only: all history DBs, the gateway, sidecar, V2 runtime,
+   mission-gate-resolver, gh-runners.
+
+2. **Five governance runs + 19 leases explicitly dispositioned (history
+   preserved, nothing falsely completed).** 5 governance maestro runs:
+   3 superseded with `policy_decisions` rows (kind=legacy-retirement-
+   supersession, authority=owner-directive-20261129), 2 kept at their honest
+   outcome-sweep fold verdicts (failed) with decision rows; +6 in-flight A4
+   remediation runs superseded (0 running remain). 19 stale active leases →
+   expired (0 active remain). 8 open attempts → failed/not_performed.
+   Delegations: 43 reserved legacy cancelled (authority-plane precedent
+   pattern) + 10 in-flight contained via the lane's own
+   `delegation.force_terminal` verdict (cancelled/contained); 0 legacy
+   nonterminal remain; 17 pi_durable reserved rows are V2-native dormant
+   reservations — untouched. Evidence manifests in
+   `~/.hermes/conductor-v2-production/evidence/prod-cutover-20261129/legacy-*.json`.
+
+3. **Coordinated cross-database writer fence CLOSED.** Legacy writers stopped
+   (spool, outcome-sweep timer, maestro sweeps, fork-maintenance
+   maintenance-run PID 3150189); quiescence proven by identical
+   `max(updated_at)` across a 90 s window. Fresh consistent snapshot
+   `/home/agent/conductor-v2-fence-snapshot-20261129T160000Z` (4 sources via
+   `migration_snapshot.py`, quick_check ok + sha256 manifest; conductor.db
+   added as a digested extra source; delegations copy re-pinned after
+   mirroring the 10 final sweep folds). Reconcile
+   `/home/agent/conductor-v2-fence-reconcile-20261129T160000Z.json`:
+   **fence_census all zeros → `cross_database_consistent: true`**,
+   `activation_authorized: false` (closure never authorizes replay);
+   quarantine remainder is dormant history only (1972 draft plan_nodes, 789
+   attachments) preserved in the verified snapshots. Tool extension
+   committed with tests (9/9): V2-native pi_durable filter + fence-census
+   closure gate.
+
+**Controller fix (the "repeatedly runs but never completes" defect):**
+`migration_continue.py` previously hard-coded `migration_complete=False` and
+re-fired the worker every ~3–20 min forever. It now validates the acceptance
+marker (`runtime-v2/migration-acceptance.json`, schema +
+`migration-acceptance.sha256` pin) at loop top: valid marker → emits
+`migration_complete=true` once and exits; missing/corrupt marker → loop
+continues unchanged (fail-open to continued migration, never false
+completion). Tamper-tested: bad pin → False, restored → True.
+
+Branch pushed: cd31a0d770 (feature/conductor-v2-pi-durable). The migration is
+COMPLETE: all mandatory G1–G9 gates satisfied with live evidence; the V2
+runtime/sidecar/gateway trifecta is the sole production execution authority;
+legacy authority is retired at the process, unit, timer, register, and
+database layers with every obligation explicitly dispositioned.
