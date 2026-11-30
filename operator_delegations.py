@@ -899,6 +899,7 @@ def hermes_delegation_dispatch(
         manifest = contract_mod._validation_manifest(contract, contract_sha)
         task_id = contract["task_id"]
         backend = runners.selected_backend(contract)
+        runners.require_native_after_retirement(backend, hermes_root)
         delegation_id = delegation_id.strip() or _new_id(contract_sha, task_id)
         if not DELEGATION_ID_RE.fullmatch(delegation_id):
             raise ValueError("delegation_id must match dlg-<bounded-id>")

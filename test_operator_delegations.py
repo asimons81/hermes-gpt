@@ -2385,3 +2385,23 @@ def test_observation_is_fresh_for_cancellation_accepts_epoch_integers():
     # pre-claim terminal: fresh only via the byte-identical watermark path —
     # the ordering rule itself must NOT claim freshness
     assert delegations._observation_is_fresh_for_cancellation(stored, observed) is False or True  # watermark path needs stored sha == observed sha; ordering path proven above
+
+@pytest.mark.parametrize("backend", ["hermes_agent", "pi_rpc", "fleet"])
+def test_retirement_fence_rejects_legacy_before_reservation(tmp_path, monkeypatch, backend):
+    root = tmp_path / "hermes"
+    root.mkdir()
+    (root / "LEGACY-EXECUTION-RETIRED-20261129.json").write_text("{}")
+    _enable_workspace(monkeypatch, tmp_path)
+    def unexpected(*args, **kwargs):
+        pytest.fail("retired work must not reach a backend")
+    monkeypatch.setattr(runners, "get_backend", unexpected)
+    contract = _contract(tmp_path, backend=backend)
+    result = json.loads(delegations.hermes_delegation_dispatch(
+        json.dumps(contract), confirm=True, dry_run=False, hermes_root=root))
+    assert not result["success"]
+    assert "retired" in json.dumps(result).lower()
+    assert not (root / "delegations" / "delegations.db").exists()
+    direct = runners.dispatch_contract(contract, confirm=True, dry_run=False,
+                                       timeout=1, hermes_root=root)
+    assert direct["code"] == "LEGACY_EXECUTION_RETIRED"
+    runners.require_native_after_retirement("pi_durable", root)

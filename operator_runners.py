@@ -620,6 +620,23 @@ def selected_backend(contract: dict[str, Any]) -> str:
     return backend
 
 
+class LegacyExecutionRetired(PermissionError):
+    """The durable V2 retirement fence forbids new legacy work."""
+
+
+def require_native_after_retirement(backend: str, hermes_root: Path | None = None) -> None:
+    if backend == "pi_durable":
+        return
+    marker = _root(hermes_root).parent / "LEGACY-EXECUTION-RETIRED-20261129.json"
+    try:
+        marker.lstat()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise LegacyExecutionRetired("Cannot verify legacy retirement fence; use pi_durable.") from exc
+    raise LegacyExecutionRetired("Legacy execution is permanently retired; use pi_durable.")
+
+
 def dispatch_contract(
     contract: dict[str, Any],
     *,
@@ -631,6 +648,7 @@ def dispatch_contract(
 ) -> dict[str, Any]:
     try:
         backend_name = selected_backend(contract)
+        require_native_after_retirement(backend_name, hermes_root)
         backend = get_backend(backend_name)
     except LookupError as exc:
         return {
@@ -640,6 +658,15 @@ def dispatch_contract(
             "safe_message": str(exc),
             "suggested_action": "Select a registered execution.backend.",
             "backend": str((contract.get("execution") or {}).get("backend") or "fleet"),
+        }
+    except LegacyExecutionRetired as exc:
+        return {
+            "success": False,
+            "ok": False,
+            "code": "LEGACY_EXECUTION_RETIRED",
+            "safe_message": str(exc),
+            "suggested_action": "Select pi_durable; do not replay retired work.",
+            "backend": backend_name,
         }
     except PermissionError as exc:
         return {
