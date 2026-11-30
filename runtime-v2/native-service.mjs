@@ -6,6 +6,8 @@
  * socket to attest delivery. Admission and execution outcome are NOT acceptance.
  * No production router is switched by installing this module.
  */
+import {createHash} from "node:crypto";
+import {createAftTools,AFT_VERSION} from "./aft-tools.mjs";
 import { createServer } from "node:http";
 import { createConnection } from "node:net";
 import { mkdir, lstat, chmod, realpath, unlink } from "node:fs/promises";
@@ -150,8 +152,14 @@ export async function openConductorService({ stateDirectory, runtimeOptions = {}
       throw new Error("Delivery mode requires trusted admission and versioned verification");
     await mkdir(workspaceRoot,{mode:0o700,recursive:true});
     const tools=createWorkspaceTools({workspaceRoot,redactOutput:deliveryConfig.redactOutput});
+    let rolePolicy=deliveryConfig.rolePolicy;
+    if(deliveryConfig.enableAft){
+      if(!rolePolicy)throw new Error("AFT requires a pinned native role policy");
+      const extraTools=await createAftTools({workspaceRoot,redactOutput:deliveryConfig.redactOutput});
+      rolePolicy=Object.freeze({...rolePolicy,extraTools:Object.freeze(extraTools),digest:createHash("sha256").update(JSON.stringify([rolePolicy.digest,"aft-read-only-v1",AFT_VERSION,extraTools.map(t=>t.name)])).digest("hex")});
+    }
     flow=createDeliveryWorkflow({
-      ...deliveryConfig,workspaceRoot,roleTools:tools.roleTools,readOnlyTools:tools.readOnlyTools,
+      ...deliveryConfig,rolePolicy,workspaceRoot,roleTools:tools.roleTools,readOnlyTools:tools.readOnlyTools,
     });
     registry.install(tools.extension);
     registry.install(flow.extension);

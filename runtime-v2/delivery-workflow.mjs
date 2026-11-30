@@ -111,7 +111,7 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
           const cfg=roleConfig[s.role];
           const policy=pinnedPolicy(task.input);
           const baseTools=task.input.mode==="read_only"?readOnlyTools:roleTools[s.role]??[];
-          const selectedTools=policy?[...baseTools,policy.tools[s.role]]:baseTools;
+          const selectedTools=policy?[...baseTools,policy.tools[s.role],...(policy.extraTools??[])]:baseTools;
           await configure(tx,child.id,{
             model:{provider:cfg.provider,modelId:cfg.modelId},maxTurns:cfg.maxTurns,
             tools:selectedTools,modelTools:selectedTools,
@@ -197,7 +197,7 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
     abort:async(task,runtime,context)=>runtime.commit(()=>({status:"terminal",outcome:{status:"aborted",
       result:{id:task.input.id,contractSha256:task.input.contractSha256,accepted:false,reason:"ABORTED"}}}),context),
   });
-  const extension=defineExtension({name:"conductor-delivery",tasks:[definition],...(rolePolicy?{tools:roles.map(r=>rolePolicy.tools[r])}:{})});
+  const extension=defineExtension({name:"conductor-delivery",tasks:[definition],...(rolePolicy?{tools:[...roles.map(r=>rolePolicy.tools[r]),...(rolePolicy.extraTools??[])]}:{})});
   async function admit(harness,raw,context=BACKGROUND_CONTEXT){
     const input=validate(raw);
     input.policyDigest=digestFor(input);

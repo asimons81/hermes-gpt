@@ -29,7 +29,7 @@ async function reviewChecker(input){
  });
 }
 const service=await openConductorService({stateDirectory,deliveryConfig:createContractDeliveryConfig({
- stateDirectory,reviewChecker,rolePolicy:loadSystematicPolicy(),verifierVersion:"candidate-contract-v1",maxRounds:3,maxActive:4,stageTimeoutMs:300000
+ stateDirectory,reviewChecker,rolePolicy:loadSystematicPolicy(),enableAft:true,verifierVersion:"candidate-contract-v1",maxRounds:3,maxActive:4,stageTimeoutMs:300000
 })});
 console.log(JSON.stringify({ready:true,mode:"candidate-only",socket:service.socketPath}));
 let closing=false;
