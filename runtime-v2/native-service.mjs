@@ -9,6 +9,7 @@
 import {createHash} from "node:crypto";
 import {createAftTools,AFT_VERSION} from "./aft-tools.mjs";
 import {createMagicContextTool} from "./magic-context-tools.mjs";
+import {createNativeContextTools} from "./native-context-tools.mjs";
 import {SOURCE_COMMIT as MAGIC_CONTEXT_SOURCE} from "./magic-context-search.mjs";
 import { createServer } from "node:http";
 import { createConnection } from "node:net";
@@ -146,7 +147,7 @@ export async function openConductorService({ stateDirectory, runtimeOptions = {}
   if (Buffer.byteLength(socketPath) >= 104) throw new Error("Service socket path is too long");
   // Force the DB and workspace identity from private host configuration.
   const workspaceRoot=join(dir,"workspace");
-  let flow;
+  let flow,runtime;
   const registry=runtimeOptions.registry??createRegistry();
   if(deliveryConfig){
     if(typeof deliveryConfig.authorize!=="function"||typeof deliveryConfig.verify!=="function"||
@@ -165,13 +166,18 @@ export async function openConductorService({ stateDirectory, runtimeOptions = {}
       const extraTools=[...(rolePolicy.extraTools??[]),createMagicContextTool({stateDirectory:dir,database:deliveryConfig.magicContextDatabase,redactOutput:deliveryConfig.redactOutput})];
       rolePolicy=Object.freeze({...rolePolicy,extraTools:Object.freeze(extraTools),digest:createHash("sha256").update(JSON.stringify([rolePolicy.digest,"magic-context-project-read-v1",MAGIC_CONTEXT_SOURCE,extraTools.map(t=>t.name)])).digest("hex")});
     }
+    if(rolePolicy){
+      const contextTools=createNativeContextTools({getConversation:(id,context)=>runtime?.harness.conversation(id,context),redactOutput:deliveryConfig.redactOutput});
+      const extraTools=[...(rolePolicy.extraTools??[]),...contextTools];
+      rolePolicy=Object.freeze({...rolePolicy,extraTools:Object.freeze(extraTools),digest:createHash("sha256").update(JSON.stringify([rolePolicy.digest,"pi-durable-context-v1",extraTools.map(t=>t.name)])).digest("hex")});
+    }
     flow=createDeliveryWorkflow({
       ...deliveryConfig,rolePolicy,workspaceRoot,roleTools:tools.roleTools,readOnlyTools:tools.readOnlyTools,
     });
     registry.install(tools.extension);
     registry.install(flow.extension);
   }
-  const runtime = await openRuntime({
+  runtime = await openRuntime({
     ...runtimeOptions,registry,
     path: join(dir, "state.sqlite"),
     workspaceRoot,
