@@ -9,6 +9,7 @@
 import {createHash} from "node:crypto";
 import {createAftTools,AFT_VERSION} from "./aft-tools.mjs";
 import {createMagicContextTool} from "./magic-context-tools.mjs";
+import {createProjectMemoryTools,HEADLESS_MEMORY_VERSION} from "./magic-context-memory-tools.mjs";
 import {createNativeContextTools} from "./native-context-tools.mjs";
 import {SOURCE_COMMIT as MAGIC_CONTEXT_SOURCE} from "./magic-context-search.mjs";
 import { createServer } from "node:http";
@@ -163,8 +164,10 @@ export async function openConductorService({ stateDirectory, runtimeOptions = {}
     }
     if(deliveryConfig.magicContextDatabase){
       if(!rolePolicy)throw new Error("Magic Context requires a pinned native role policy");
-      const extraTools=[...(rolePolicy.extraTools??[]),createMagicContextTool({stateDirectory:dir,database:deliveryConfig.magicContextDatabase,redactOutput:deliveryConfig.redactOutput})];
-      rolePolicy=Object.freeze({...rolePolicy,extraTools:Object.freeze(extraTools),digest:createHash("sha256").update(JSON.stringify([rolePolicy.digest,"magic-context-project-read-v1",MAGIC_CONTEXT_SOURCE,extraTools.map(t=>t.name)])).digest("hex")});
+      const memory=createProjectMemoryTools({stateDirectory:dir,database:deliveryConfig.magicContextDatabase,redactOutput:deliveryConfig.redactOutput});
+      const extraTools=[...(rolePolicy.extraTools??[]),createMagicContextTool({stateDirectory:dir,database:deliveryConfig.magicContextDatabase,redactOutput:deliveryConfig.redactOutput}),memory.get];
+      const developerTools=[memory.mutate];
+      rolePolicy=Object.freeze({...rolePolicy,extraTools:Object.freeze(extraTools),developerTools:Object.freeze(developerTools),digest:createHash("sha256").update(JSON.stringify([rolePolicy.digest,"magic-context-project-memory-v2",MAGIC_CONTEXT_SOURCE,HEADLESS_MEMORY_VERSION,extraTools.map(t=>t.name),developerTools.map(t=>t.name)])).digest("hex")});
     }
     if(rolePolicy){
       const contextTools=createNativeContextTools({getConversation:(id,context)=>runtime?.harness.conversation(id,context),redactOutput:deliveryConfig.redactOutput});

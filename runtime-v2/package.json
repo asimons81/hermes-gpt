@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@cortexkit/aft-bridge": "0.68.1",
+    "@cortexkit/pi-magic-context": "file:vendor/cortexkit-pi-magic-context-0.46.0-conductor.1.tgz",
     "@earendil-works/chord": "1.7.0",
     "@earendil-works/pi-ai": "1.7.0",
     "@earendil-works/pi-durable": "1.7.0"

@@ -31,6 +31,7 @@ function validate(input) {
       new Set(input.obligations).size!==input.obligations.length ||
       input.obligations.length>64) throw new Error("Invalid delivery workflow input");
   if(input.mode!==undefined&&input.mode!=="read_only"&&input.mode!=="workspace_write")throw new Error("Invalid workflow mode");
+  if(input.memoryWrite!==undefined&&(input.memoryWrite!==true||input.mode==="read_only"))throw new Error("Invalid project memory authority");
   if(input.timeoutMs!==undefined&&(!Number.isSafeInteger(input.timeoutMs)||input.timeoutMs<1000||input.timeoutMs>86400000))throw new Error("Invalid workflow deadline");
   if(input.phaseResult!==undefined){
     const p=input.phaseResult;
@@ -39,6 +40,7 @@ function validate(input) {
   if(input.requiredSkills!==undefined&&(!Array.isArray(input.requiredSkills)||!input.requiredSkills.length||new Set(input.requiredSkills).size!==input.requiredSkills.length||input.requiredSkills.some(v=>!nativeSkills.includes(v))))throw new Error("Unsupported required native skill");
   return {id:input.id,contractSha256:input.contractSha256,prompt:input.prompt,obligations:[...input.obligations],
     ...(input.requiredSkills===undefined?{}:{requiredSkills:[...input.requiredSkills]}),
+    ...(input.memoryWrite===true?{memoryWrite:true}:{}),
     ...(input.timeoutMs===undefined?{}:{timeoutMs:input.timeoutMs}),
     ...(input.phaseResult===undefined?{}:{phaseResult:{...input.phaseResult}}),
     ...(input.mode===undefined?{}:{mode:input.mode})};
@@ -114,7 +116,7 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
           const cfg=roleConfig[s.role];
           const policy=pinnedPolicy(task.input);
           const baseTools=task.input.mode==="read_only"?readOnlyTools:roleTools[s.role]??[];
-          const selectedTools=policy?[...baseTools,policy.tools[s.role],...(policy.extraTools??[])]:baseTools;
+          const selectedTools=policy?[...baseTools,policy.tools[s.role],...(policy.extraTools??[]),...(s.role==="developer"&&task.input.memoryWrite===true?(policy.developerTools??[]):[])]:baseTools;
           await configure(tx,child.id,{
             model:{provider:cfg.provider,modelId:cfg.modelId},maxTurns:cfg.maxTurns,
             tools:selectedTools,modelTools:selectedTools,
@@ -200,10 +202,11 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
     abort:async(task,runtime,context)=>runtime.commit(()=>({status:"terminal",outcome:{status:"aborted",
       result:{id:task.input.id,contractSha256:task.input.contractSha256,accepted:false,reason:"ABORTED"}}}),context),
   });
-  const extension=defineExtension({name:"conductor-delivery",tasks:[definition],...(rolePolicy?{tools:[...roles.map(r=>rolePolicy.tools[r]),...(rolePolicy.extraTools??[])]}:{})});
+  const extension=defineExtension({name:"conductor-delivery",tasks:[definition],...(rolePolicy?{tools:[...roles.map(r=>rolePolicy.tools[r]),...(rolePolicy.extraTools??[]),...(rolePolicy.developerTools??[])]}:{})});
   async function admit(harness,raw,context=BACKGROUND_CONTEXT){
     const input=validate(raw);
     if(input.requiredSkills?.length&&(!rolePolicy||input.requiredSkills.some(v=>!Object.values(rolePolicy.skills??{}).includes(v))))throw new Error("Required native skill policy unavailable");
+    if(input.memoryWrite===true&&!rolePolicy?.developerTools?.some(t=>t.name==="ctx_memory"))throw new Error("Native project memory mutation unavailable");
     input.policyDigest=digestFor(input);
     if(input.mode==="read_only"&&(!canonicalRoot||!readOnlyTools.length))throw new Error("Read-only workspace tools required");
     if(canonicalRoot) input.workspace=await trustedWorkspace(canonicalRoot,join(canonicalRoot,input.id));
@@ -213,7 +216,13 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
       const doc=await tx.doc(DeliveryDoc,root.id);
       const existing=doc.workflows.find(x=>x.id===input.id);
       if(existing){
-        if(existing.fingerprint!==fingerprint&&(input.requiredSkills?.length||existing.fingerprint!==digest({...input,policyDigest:legacyDigestFor(input)})))throw new Error("Workflow ID already bound to different contract");
+        if(existing.fingerprint!==fingerprint){
+          // Policy upgrades must not create a new execution or invalidate an exact retry.
+          // Compare the stored immutable task inputs, not the new policy version.
+          const prior=await tx.task(existing.taskId);
+          const identity=({policyDigest,...fields})=>digest(fields);
+          if(!prior?.input||existing.contractSha256!==input.contractSha256||identity(prior.input)!==identity(input))throw new Error("Workflow ID already bound to different contract");
+        }
         return existing.taskId;
       }
       let active=0;

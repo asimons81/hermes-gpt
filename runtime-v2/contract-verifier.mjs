@@ -15,10 +15,13 @@ const SANDBOX_RULES=new Set(["force_push","git_push","git push","owner_approval_
 const READ_ONLY_RULES=new Set([...SANDBOX_RULES,"file_deletion","file_write","config_write","rm -rf"]);
 function optionBinding(c,input){
  const o=c.execution?.options??{};
- if(!Object.keys(o).length)return input.timeoutMs===undefined&&input.phaseResult===undefined;
- const keys=new Set(["schema","run_id","action_id","intent","role","affinity_key","resume","attempt_seq","timeout","context","prompt","action_payload","session_binding","auto_ship","auto_adopt"]);
+ if(!Object.keys(o).length)return input.timeoutMs===undefined&&input.phaseResult===undefined&&input.memoryWrite===undefined;
+ const keys=new Set(["schema","run_id","action_id","intent","role","affinity_key","resume","attempt_seq","timeout","context","prompt","action_payload","session_binding","auto_ship","auto_adopt","memory_write"]);
  if(o.auto_adopt!==undefined&&(typeof o.auto_adopt!=="boolean"||(o.auto_adopt&&!o.auto_ship)))return false;
  if(o.auto_ship===true&&c.authorization?.class!=="reversible_write")return false;
+ if(o.memory_write!==undefined&&typeof o.memory_write!=="boolean")return false;
+ if(input.memoryWrite!==(o.memory_write===true?true:undefined))return false;
+ if(o.memory_write===true&&(c.authorization?.approved!==true||c.authorization?.class!=="reversible_write"||c.forbidden_actions?.some(a=>["write_outside_workspace","file_write","config_write","file_deletion"].includes(a.action))))return false;
  if(o.schema!=="conductor.pi-durable-options/v1"||Object.keys(o).some(k=>!keys.has(k))||o.resume||o.session_binding?.resume)return false;
  if(input.timeoutMs!==(o.timeout===undefined?undefined:Math.floor(o.timeout*1000)))return false;
  const p=o.action_payload??{};

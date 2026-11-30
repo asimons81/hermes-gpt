@@ -1,0 +1,11 @@
+import {createTestDb} from "./test-utils.test";
+import {chmodSync,existsSync} from "node:fs";
+const path=process.argv[2];
+if(!path||existsSync(path))throw Error("New test fixture path required");
+const db=createTestDb(path);
+const count=db.prepare("SELECT count(*) AS n FROM memories").get() as {n:number};
+const version=db.prepare("SELECT max(version) AS v FROM schema_migrations").get() as {v:number};
+if(count.n!==0||version.v!==95)throw Error("Unexpected test fixture");
+db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+db.close();chmodSync(path,0o600);
+console.log(JSON.stringify({schema:version.v,memories:count.n}));

@@ -5,7 +5,7 @@ import {mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createModels} from "@earendil-works/pi-ai/models";
-import {createRegistry} from "@earendil-works/pi-durable";
+import {createRegistry,defineTool} from "@earendil-works/pi-durable";
 import {BACKGROUND_CONTEXT as C} from "@earendil-works/chord/context";
 import {openRuntime} from "./runtime.mjs";
 import {installGlmPlusProvider} from "./provider-glmplus.mjs";
@@ -126,6 +126,30 @@ test("policy upgrade preserves existing legacy delivery identity and enables gui
   assert.equal(updated.state.outcome.status,"completed");
   assert.equal(f.calls.length,6);
   assert.ok(updated.state.outcome.result.stages.every(s=>s.systematicPolicySha256===rolePolicy.digest));
+ }finally{await f.close();}
+});
+
+test("successive policy upgrade preserves exact required-skill task; new mutation tool is developer-only", {timeout:30000},async()=>{
+ const policy=loadSystematicPolicy();
+ const verify=async({input})=>({accepted:true,contractSha256:input.contractSha256,evidence:["fixture:verified"]});
+ const f=await fixture({rolePolicy:policy,verify});
+ try{
+  const required={...input,requiredSkills:["ce-plan","ce-work","ce-review"]};
+  const id=await f.flow.admit(f.runtime.harness,required,C);
+  await f.runtime.harness.waitForTask(id,C);
+  const tool=defineTool({name:"ctx_memory",description:"Fixture memory mutation",parameters:{type:"object",properties:{},additionalProperties:false},callers:["model"],replay:"unsafe",executionMode:"sequential",execute:async()=>({output:[]})});
+  const updated={...policy,digest:"b".repeat(64),developerTools:[tool]};
+  await f.reopen({verify,rolePolicy:updated});
+  assert.equal(await f.flow.admit(f.runtime.harness,required,C),id);
+  assert.equal(f.calls.length,3);
+  await assert.rejects(f.flow.admit(f.runtime.harness,{...required,memoryWrite:true},C),/bound to different/);
+  await assert.rejects(f.flow.admit(f.runtime.harness,{...required,id:"read-only-memory",mode:"read_only",memoryWrite:true},C),/Invalid project memory authority/);
+  const next=await f.flow.admit(f.runtime.harness,{...required,id:"memory-fixture",memoryWrite:true},C);
+  assert.equal((await f.runtime.harness.waitForTask(next,C)).state.outcome.status,"completed");
+  assert.deepEqual(f.calls.slice(3).map(c=>c.tools.some(t=>t.name==="ctx_memory")),[false,true,false]);
+  const without=await f.flow.admit(f.runtime.harness,{...required,id:"no-memory-fixture"},C);
+  assert.equal((await f.runtime.harness.waitForTask(without,C)).state.outcome.status,"completed");
+  assert.deepEqual(f.calls.slice(6).map(c=>c.tools.some(t=>t.name==="ctx_memory")),[false,false,false]);
  }finally{await f.close();}
 });
 

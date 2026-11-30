@@ -327,6 +327,8 @@ def prepare_contract(
             ],
         },
     }
+    if options.get("memory_write"):
+        manifest["input"]["memoryWrite"] = True
     if options.get("auto_adopt"):
         from operator_conductor_v2_adopt import managed_identity
 

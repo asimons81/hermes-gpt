@@ -109,6 +109,22 @@ class PrepareTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.prepare(self.contract(capability_req={"profile": "default", "skills": ["unknown-native-skill"]}))
 
+    def test_memory_write_requires_explicit_authority_and_no_conflicting_rule(self):
+        execution = {"backend": "pi_durable", "options": {"schema": "conductor.pi-durable-options/v1", "run_id": "fixture-run", "action_id": "fixture-action", "memory_write": True}}
+        for extra in (
+            {"authorization": {"class": "read_only", "approved": True}},
+            {"authorization": {"class": "reversible_write", "approved": False}},
+            {"forbidden_actions": [{"action": "write_outside_workspace", "reason": "fixture", "class": "HIGH"}]},
+        ):
+            with self.assertRaises(PermissionError):
+                self.prepare(self.contract(execution=execution, **extra))
+        bad = {**execution, "options": {**execution["options"], "memory_write": "true"}}
+        with self.assertRaises(ValueError):
+            self.prepare(self.contract(execution=bad))
+        result = self.prepare(self.contract(execution=execution), dry_run=False, confirm=True)
+        manifest = json.loads((self.state / "contracts" / (result["id"] + ".json")).read_text())
+        self.assertIs(manifest["input"]["memoryWrite"], True)
+
     def test_authorization_and_confirmation_fail_closed(self):
         with self.assertRaises(PermissionError):
             self.prepare(

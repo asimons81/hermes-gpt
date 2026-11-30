@@ -90,7 +90,7 @@ jobs:
       - name: Verify native runtime and application capability parity
         timeout-minutes: 5
         working-directory: runtime-v2
-        run: node --test aft-tools.test.mjs magic-context-tools.test.mjs native-context-tools.test.mjs delivery-workflow.test.mjs
+        run: node --test aft-tools.test.mjs magic-context-tools.test.mjs magic-context-memory-tools.test.mjs native-context-tools.test.mjs delivery-workflow.test.mjs
       - name: Run bounded Jev bridge interoperability preflight
         timeout-minutes: 3
         env:

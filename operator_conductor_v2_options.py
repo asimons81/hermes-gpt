@@ -24,6 +24,7 @@ def native_options(contract):
         "session_binding",
         "auto_ship",
         "auto_adopt",
+        "memory_write",
     }
     if (
         not isinstance(options, dict)
@@ -65,6 +66,15 @@ def native_options(contract):
         or (options["auto_adopt"] and not options.get("auto_ship"))
     ):
         raise PermissionError("Managed adoption requires local shipment authority")
+    if "memory_write" in options and type(options["memory_write"]) is not bool:
+        raise ValueError("Invalid project memory option")
+    if options.get("memory_write") and (
+        contract["authorization"]["class"] != "reversible_write"
+        or contract["authorization"]["approved"] is not True
+        or any(a["action"] in {"write_outside_workspace", "file_write", "config_write", "file_deletion"}
+               for a in contract["forbidden_actions"])
+    ):
+        raise PermissionError("Project memory mutation requires explicit approved authority without a conflicting forbidden action")
     if "resume" in options and type(options["resume"]) is not bool:
         raise ValueError("Invalid native resume option")
     # Prior external sessions are not native durable task state. Never claim

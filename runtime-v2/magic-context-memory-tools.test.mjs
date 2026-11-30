@@ -1,0 +1,66 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {mkdtemp,mkdir,writeFile,rm,realpath,readFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {execFileSync} from "node:child_process";
+import {createHash} from "node:crypto";
+import {gunzipSync} from "node:zlib";
+import {DatabaseSync} from "node:sqlite";
+import {boundMemoryAuthority} from "./magic-context-tools.mjs";
+import {executeProjectMemory,createProjectMemoryTools} from "./magic-context-memory-tools.mjs";
+const sha=s=>createHash("sha256").update(s).digest("hex");
+test("installed headless package writes, reads and updates exact project only; authority and redaction enforced",{timeout:60000},async()=>{
+ const root=await realpath(await mkdtemp(join(tmpdir(),"cv2-memory-")));
+ try{
+  const state=join(root,"state"),source=join(root,"source"),id="fixture-mission",workspace=join(state,"workspace",id);
+  for(const d of [source,state,join(state,"workspace"),workspace,join(state,"contracts")])await mkdir(d,{mode:0o700});
+  const git=(...a)=>execFileSync("/usr/bin/git",["-C",source,...a],{encoding:"utf8"}).trim();
+  git("init","-q");git("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","--allow-empty","-qm","base");
+  const baseSha=git("rev-parse","HEAD"),project="git:"+baseSha,foreign="git:"+"b".repeat(40);
+  const contract={authorization:{approved:true,class:"reversible_write"},execution:{backend:"pi_durable",options:{schema:"conductor.pi-durable-options/v1",memory_write:true}},allowed_scope:{workspaces:[source]},forbidden_actions:[]};
+  const record=join(state,"contracts",id+".json");
+  async function writeManifest(c,enable){
+   const canonicalContract=JSON.stringify(c),contractSha256=sha(canonicalContract);
+   await writeFile(record,JSON.stringify({schema:"conductor.native-contract/v1",id,source,baseSha,canonicalContract,contractSha256,candidateOnly:true,deliveryAcceptance:false,input:{id,contractSha256,...(enable?{memoryWrite:true}:{})}}),{mode:0o600});
+  }
+  const database=join(root,"context.db");
+  const fixture=await readFile(new URL("./vendor/magic-context-schema95-empty.sqlite.gz",import.meta.url));
+  assert.equal(sha(fixture),"86215ba68e8e6d37f5a0e71d5218e4a9f404e0861e8368b1356dc0092de6e43e");
+  await writeFile(database,gunzipSync(fixture),{mode:0o600});
+  const inspect=(q,...a)=>{const db=new DatabaseSync(database,{readOnly:true});try{return db.prepare(q).all(...a);}finally{db.close();}};
+  assert.equal(inspect("SELECT count(*) n FROM memories")[0].n,0);
+  await writeManifest(contract,false);
+  assert.equal((await boundMemoryAuthority({stateDirectory:state,workspace})).allowMutation,false);
+  const redactOutput=async text=>text.replaceAll("SENSITIVE_FIXTURE","[filtered]");
+  const {get,mutate}=createProjectMemoryTools({stateDirectory:state,database,redactOutput});
+  assert.equal(get.replay,"safe");assert.equal(mutate.replay,"unsafe");
+  const api={conversationId:42,agent:async()=>({cwd:workspace})};
+  const args={action:"write",category:"ARCHITECTURE",content:"native fixture alpha"};
+  await assert.rejects(mutate.execute(args,api,{}),/not authorized/);
+  await writeManifest({...contract,forbidden_actions:[{action:"write_outside_workspace"}]},true);
+  await assert.rejects(mutate.execute(args,api,{}),/not authorized/);
+  await writeManifest({...contract,authorization:{approved:true,class:"read_only"}},true);
+  await assert.rejects(mutate.execute(args,api,{}),/not authorized/);
+  await writeManifest(contract,true);
+  assert.deepEqual(await boundMemoryAuthority({stateDirectory:state,workspace}),{project,allowMutation:true});
+  await assert.rejects(mutate.execute({...args,content:"SENSITIVE_FIXTURE"},api,{}),/sensitive/);
+  await assert.rejects(mutate.execute(args,api,{abortSignal:AbortSignal.abort()}),/aborted/);
+  assert.equal(inspect("SELECT count(*) n FROM memories")[0].n,0);
+  const written=JSON.parse((await mutate.execute(args,api,{})).output[0].text);
+  assert.equal(written.action,"write");assert.equal(written.project,project);
+  const [row]=inspect("SELECT id,content,source_session_id FROM memories WHERE project_path=?",project);
+  assert.equal(row.content,args.content);assert.equal(row.source_session_id,"conductor-v2:42");
+  const read=JSON.parse((await get.execute({ids:[row.id]},api,{})).output[0].text);
+  assert.equal(read.rows[0].content,args.content);
+  await executeProjectMemory({database,authority:{project:foreign,allowMutation:true},conversationId:43,args:{...args,content:"foreign fixture"},redactOutput});
+  const [other]=inspect("SELECT id,content FROM memories WHERE project_path=?",foreign);
+  await assert.rejects(get.execute({ids:[other.id]},api,{}),/unavailable/);
+  await assert.rejects(mutate.execute({action:"update",ids:[other.id],content:"outside"},api,{}),/not confirmed/);
+  const update=JSON.parse((await mutate.execute({action:"update",ids:[row.id],content:"native fixture beta"},api,{})).output[0].text);
+  assert.equal(update.action,"update");
+  assert.equal(inspect("SELECT content FROM memories WHERE id=?",row.id)[0].content,"native fixture beta");
+  assert.equal(inspect("SELECT content FROM memories WHERE id=?",other.id)[0].content,"foreign fixture");
+  assert.equal(inspect("SELECT count(*) n FROM memories")[0].n,2);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
