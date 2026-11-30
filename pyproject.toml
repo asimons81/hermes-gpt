@@ -127,6 +127,7 @@ py-modules = [
   "operator_conductor_v2_options",
   "operator_conductor_v2_phase",
   "operator_conductor_v2_prepare",
+  "operator_conductor_v2_skills",
   "operator_conductor_v2_redact",
   "operator_conductor_v2_review_check",
   "operator_conductor_v2_ship",

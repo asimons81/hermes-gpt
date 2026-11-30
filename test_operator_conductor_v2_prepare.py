@@ -101,6 +101,14 @@ class PrepareTests(unittest.TestCase):
         self.assertFalse(retry["changed"])
         self.assertEqual((staged / "math.mjs").read_text(), "changed candidate")
 
+    def test_native_required_skills_are_bound_and_unknown_skills_rejected(self):
+        raw = self.contract(capability_req={"profile": "default", "skills": ["ce-plan", "ce-work", "ce-review"]})
+        result = self.prepare(raw, dry_run=False, confirm=True)
+        manifest = json.loads((self.state / "contracts" / (result["id"] + ".json")).read_text())
+        self.assertEqual(manifest["input"]["requiredSkills"], ["ce-plan", "ce-work", "ce-review"])
+        with self.assertRaises(PermissionError):
+            self.prepare(self.contract(capability_req={"profile": "default", "skills": ["unknown-native-skill"]}))
+
     def test_authorization_and_confirmation_fail_closed(self):
         with self.assertRaises(PermissionError):
             self.prepare(

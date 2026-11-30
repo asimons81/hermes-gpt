@@ -241,7 +241,11 @@ def prepare_contract(
         )
     read_only = auth in {"none", "read_only"}
     rules = {a["action"] for a in contract["forbidden_actions"]}
-    if contract.get("capability_req", {}).get("skills") or not rules <= (
+    required_skills = contract.get("capability_req", {}).get("skills", [])
+    from operator_conductor_v2_skills import validate_native_skills
+
+    validate_native_skills(required_skills)
+    if not rules <= (
         READ_ONLY_RULES if read_only else SANDBOX_RULES
     ):
         raise PermissionError(
@@ -327,6 +331,8 @@ def prepare_contract(
         from operator_conductor_v2_adopt import managed_identity
 
         manifest["managedWorktree"] = managed_identity(source, options, hermes_root)
+    if required_skills:
+        manifest["input"]["requiredSkills"] = required_skills
     if timeout_ms is not None:
         manifest["input"]["timeoutMs"] = timeout_ms
     if phase_result is not None:

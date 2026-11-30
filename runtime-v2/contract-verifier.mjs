@@ -6,6 +6,7 @@ import { constants } from "node:fs";
 import { open,lstat,readdir,realpath,mkdir,readFile,rename,unlink } from "node:fs/promises";
 import { join,resolve,isAbsolute,relative as pathRelative } from "node:path";
 import { runSandboxed,trustedWorkspace,operatorRedact } from "./workspace-tools.mjs";
+import {nativeSkills,roleSkills} from "./systematic-policy.mjs";
 
 const ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}[A-Za-z0-9]$/;
 const HEX=/^[0-9a-f]{64}$/;
@@ -52,7 +53,8 @@ function policySupported(c,m,redaction){
  return c.authorization?.approved===true&&["none","read_only","reversible_write"].includes(c.authorization.class)&&
    optionBinding(c,m.input)&&(m.input.mode??"workspace_write")===mode&&
    (mode!=="read_only"||HEX.test(m.baseCandidateDigest??""))&&
-   !c.capability_req?.skills?.length&&
+   (c.capability_req?.skills??[]).every(v=>nativeSkills.includes(v))&&
+   JSON.stringify(c.capability_req?.skills??[])===JSON.stringify(m.input.requiredSkills??[])&&
    Array.isArray(c.forbidden_actions)&&c.forbidden_actions.every(a=>rules.has(a.action))&&
    (!c.forbidden_actions.some(a=>a.action==="secret_exfiltration")||
     (redaction&&m.protectedContentScan==="operator-redaction-v1"));
@@ -184,6 +186,8 @@ export function createContractDeliveryConfig({stateDirectory,reviewChecker,redac
    const nativeOK=stages[0]?.role==="planner"&&last[0]?.role==="developer"&&last[1]?.role==="reviewer"&&
       new Set(stageIds).size===stageIds.length&&stages.every(s=>Number.isSafeInteger(s.submissionId)&&HEX.test(s.answerSha256));
    check("run_state",nativeOK&&required.run_state.outcome_ok.some(s=>["completed","done","succeeded"].includes(s)),"native owned stage receipts");
+   const skills=c.capability_req?.skills??[];
+   if(skills.length)check("required_skills",!!limits.rolePolicy?.assetsDigest&&skills.every(skill=>stages.some(s=>s.systematicSkill===skill&&roleSkills[s.role]===skill&&s.systematicAssetsSha256===limits.rolePolicy.assetsDigest&&HEX.test(s.systematicPolicySha256))),{required:skills,source:limits.rolePolicy?.sourceCommit??null});
    check("authorization",policySupported(c,m,redaction)&&(input.mode??"workspace_write")===mode,"canonical approved authority and immutable mode");
    check("forbidden",policySupported(c,m,redaction),{rules:c.forbidden_actions.map(a=>a.action),posture:mode,
      network:"isolated",hostCredentials:"not mounted",approvalAuthority:"outside candidate",
@@ -237,7 +241,7 @@ export function createContractDeliveryConfig({stateDirectory,reviewChecker,redac
    const accepted=!!tree&&checks.every(x=>x.ok);
    const evidence={schema:"conductor.candidate-evidence/v1",id:input.id,contractSha256:input.contractSha256,
     taskId,baseSha:m.baseSha,candidateDigest:tree?.digest??null,mode,baseCandidateDigest:m.baseCandidateDigest??null,accepted,deliveryAcceptance:false,round,
-    ...(phaseResult?{phaseResult}:{}),stages:stages.map(({role,round,conversationId,submissionId,answerSha256,systematicPolicySha256})=>({role,round,conversationId,submissionId,answerSha256,...(systematicPolicySha256?{systematicPolicySha256}:{})})),checks};
+    ...(phaseResult?{phaseResult}:{}),stages:stages.map(({role,round,conversationId,submissionId,answerSha256,systematicPolicySha256,systematicAssetsSha256,systematicSkill})=>({role,round,conversationId,submissionId,answerSha256,...(systematicPolicySha256?{systematicPolicySha256,systematicAssetsSha256,systematicSkill}:{})})),checks};
    const ref=await persistEvidence(state,evidence);
    return {accepted,contractSha256:input.contractSha256,evidence:[ref],
     reason:checks.filter(x=>!x.ok).map(x=>x.kind).join(", ")||"Verified candidate",

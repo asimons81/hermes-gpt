@@ -8,6 +8,8 @@
  */
 import {createHash} from "node:crypto";
 import {createAftTools,AFT_VERSION} from "./aft-tools.mjs";
+import {createMagicContextTool} from "./magic-context-tools.mjs";
+import {SOURCE_COMMIT as MAGIC_CONTEXT_SOURCE} from "./magic-context-search.mjs";
 import { createServer } from "node:http";
 import { createConnection } from "node:net";
 import { mkdir, lstat, chmod, realpath, unlink } from "node:fs/promises";
@@ -157,6 +159,11 @@ export async function openConductorService({ stateDirectory, runtimeOptions = {}
       if(!rolePolicy)throw new Error("AFT requires a pinned native role policy");
       const extraTools=await createAftTools({workspaceRoot,redactOutput:deliveryConfig.redactOutput});
       rolePolicy=Object.freeze({...rolePolicy,extraTools:Object.freeze(extraTools),digest:createHash("sha256").update(JSON.stringify([rolePolicy.digest,"aft-read-only-v1",AFT_VERSION,extraTools.map(t=>t.name)])).digest("hex")});
+    }
+    if(deliveryConfig.magicContextDatabase){
+      if(!rolePolicy)throw new Error("Magic Context requires a pinned native role policy");
+      const extraTools=[...(rolePolicy.extraTools??[]),createMagicContextTool({stateDirectory:dir,database:deliveryConfig.magicContextDatabase,redactOutput:deliveryConfig.redactOutput})];
+      rolePolicy=Object.freeze({...rolePolicy,extraTools:Object.freeze(extraTools),digest:createHash("sha256").update(JSON.stringify([rolePolicy.digest,"magic-context-project-read-v1",MAGIC_CONTEXT_SOURCE,extraTools.map(t=>t.name)])).digest("hex")});
     }
     flow=createDeliveryWorkflow({
       ...deliveryConfig,rolePolicy,workspaceRoot,roleTools:tools.roleTools,readOnlyTools:tools.readOnlyTools,

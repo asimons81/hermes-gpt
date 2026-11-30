@@ -10,6 +10,7 @@ import { configure, defineDoc, defineTask, defineExtension, SubmissionSettled } 
 import { contentText } from "@earendil-works/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { DEFAULT_ROLES } from "./runtime.mjs";
+import {nativeSkills} from "./systematic-policy.mjs";
 
 const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}[A-Za-z0-9]$/;
@@ -35,7 +36,9 @@ function validate(input) {
     const p=input.phaseResult;
     if(!p||Object.keys(p).sort().join(",")!=="action_id,attempt_id,phase_id,run_id"||Object.values(p).some(v=>typeof v!=="string"||!v||v.length>128))throw new Error("Invalid phase result identity");
   }
+  if(input.requiredSkills!==undefined&&(!Array.isArray(input.requiredSkills)||!input.requiredSkills.length||new Set(input.requiredSkills).size!==input.requiredSkills.length||input.requiredSkills.some(v=>!nativeSkills.includes(v))))throw new Error("Unsupported required native skill");
   return {id:input.id,contractSha256:input.contractSha256,prompt:input.prompt,obligations:[...input.obligations],
+    ...(input.requiredSkills===undefined?{}:{requiredSkills:[...input.requiredSkills]}),
     ...(input.timeoutMs===undefined?{}:{timeoutMs:input.timeoutMs}),
     ...(input.phaseResult===undefined?{}:{phaseResult:{...input.phaseResult}}),
     ...(input.mode===undefined?{}:{mode:input.mode})};
@@ -91,7 +94,7 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
   const digestFor=input=>rolePolicy?digest([legacyDigestFor(input),rolePolicy.digest]):legacyDigestFor(input);
   const pinnedPolicy=input=>rolePolicy&&input.policyDigest===digestFor(input)?rolePolicy:null;
   // Old admitted tasks retain their original policy, rather than silently changing or restarting.
-  const policyMatches=input=>input.policyDigest===digestFor(input)||input.policyDigest===legacyDigestFor(input);
+  const policyMatches=input=>input.policyDigest===digestFor(input)||(!input.requiredSkills?.length&&input.policyDigest===legacyDigestFor(input));
   const definition=defineTask({
     name:"conductor.delivery.run",version:1,
     initial:()=>({phase:"create",round:1,role:"planner",stages:[]}),
@@ -159,7 +162,7 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
           if(!answer) return outcome(task,s,false,"STAGE_EMPTY_ANSWER");
           const stage={round:s.round,role:s.role,conversationId:s.child,
             submissionId:s.submission,answerEntryId:settled.answer,answerSha256:digest(answer),
-            answer:answer.slice(0,24000),...(pinnedPolicy(task.input)?{systematicPolicySha256:rolePolicy.digest}:{})};
+            answer:answer.slice(0,24000),...(pinnedPolicy(task.input)?{systematicPolicySha256:rolePolicy.digest,systematicAssetsSha256:rolePolicy.assetsDigest,systematicSkill:rolePolicy.skills[s.role]}:{})};
           const updated={...s,stages:[...s.stages,stage]};
           const i=roles.indexOf(s.role);
           if(i<2)return next(updated,"create",{role:roles[i+1]});
@@ -200,6 +203,7 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
   const extension=defineExtension({name:"conductor-delivery",tasks:[definition],...(rolePolicy?{tools:[...roles.map(r=>rolePolicy.tools[r]),...(rolePolicy.extraTools??[])]}:{})});
   async function admit(harness,raw,context=BACKGROUND_CONTEXT){
     const input=validate(raw);
+    if(input.requiredSkills?.length&&(!rolePolicy||input.requiredSkills.some(v=>!Object.values(rolePolicy.skills??{}).includes(v))))throw new Error("Required native skill policy unavailable");
     input.policyDigest=digestFor(input);
     if(input.mode==="read_only"&&(!canonicalRoot||!readOnlyTools.length))throw new Error("Read-only workspace tools required");
     if(canonicalRoot) input.workspace=await trustedWorkspace(canonicalRoot,join(canonicalRoot,input.id));
@@ -209,7 +213,7 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
       const doc=await tx.doc(DeliveryDoc,root.id);
       const existing=doc.workflows.find(x=>x.id===input.id);
       if(existing){
-        if(existing.fingerprint!==fingerprint&&existing.fingerprint!==digest({...input,policyDigest:legacyDigestFor(input)}))throw new Error("Workflow ID already bound to different contract");
+        if(existing.fingerprint!==fingerprint&&(input.requiredSkills?.length||existing.fingerprint!==digest({...input,policyDigest:legacyDigestFor(input)})))throw new Error("Workflow ID already bound to different contract");
         return existing.taskId;
       }
       let active=0;

@@ -1,0 +1,55 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {mkdtemp,mkdir,writeFile,chmod,rm,realpath} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {execFileSync} from "node:child_process";
+import {createHash} from "node:crypto";
+import {DatabaseSync} from "node:sqlite";
+import {queryProjectMemory,sanitizeFtsQuery,relaxedFtsQuery} from "./magic-context-search.mjs";
+import {boundProjectIdentity,readMagicContext,createMagicContextTool} from "./magic-context-tools.mjs";
+const sha=s=>createHash("sha256").update(s).digest("hex");
+test("Magic Context uses existing schema, same Git project identity and FTS, with isolated scope", {timeout:30000},async()=>{
+ const root=await realpath(await mkdtemp(join(tmpdir(),"cv2-context-")));
+ try{
+  const state=join(root,"state"),source=join(root,"source"),id="fixture-mission",workspace=join(state,"workspace",id);
+  for(const d of [source,state,join(state,"workspace"),workspace,join(state,"contracts")])await mkdir(d,{mode:0o700});
+  const git=(...a)=>execFileSync("/usr/bin/git",["-C",source,...a],{encoding:"utf8"}).trim();
+  git("init","-q");git("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","--allow-empty","-qm","base");
+  const baseSha=git("rev-parse","HEAD"),project="git:"+baseSha;
+  const contract={authorization:{approved:true,class:"read_only"},execution:{backend:"pi_durable"},allowed_scope:{workspaces:[source]}};
+  const canonicalContract=JSON.stringify(contract),contractSha256=sha(canonicalContract);
+  const manifest={schema:"conductor.native-contract/v1",id,source,baseSha,canonicalContract,contractSha256,input:{id,contractSha256}};
+  const file=join(state,"contracts",id+".json");
+  await writeFile(file,JSON.stringify(manifest),{mode:0o600});
+  assert.equal(await boundProjectIdentity({stateDirectory:state,workspace}),project);
+  // A new commit cannot change the project's root binding.
+  git("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","--allow-empty","-qm","next");
+  assert.equal(await boundProjectIdentity({stateDirectory:state,workspace}),project);
+  await writeFile(file,JSON.stringify({...manifest,source:root}));
+  await assert.rejects(boundProjectIdentity({stateDirectory:state,workspace}),/outside authorized/);
+  await writeFile(file,JSON.stringify(manifest));
+  const database=join(root,"context.db");
+  const db=new DatabaseSync(database);
+  db.exec("CREATE TABLE schema_migrations(version INTEGER); INSERT INTO schema_migrations VALUES (95); CREATE TABLE memories(id INTEGER PRIMARY KEY,project_path TEXT,category TEXT,content TEXT,scope TEXT,status TEXT,expires_at INTEGER,verification_status TEXT,superseded_by_memory_id INTEGER,updated_at INTEGER); CREATE VIRTUAL TABLE memories_fts USING fts5(content,category,content='memories',content_rowid='id',tokenize='porter unicode61');");
+  const insert=db.prepare("INSERT INTO memories VALUES (?,?,?,?,?,?,?,?,?,?)");
+  insert.run(1,project,"PROJECT_RULES","fixture marker secretless","project","active",null,"verified",null,Date.now());
+  insert.run(2,"git:"+"b".repeat(40),"PROJECT_RULES","fixture other project","project","active",null,"verified",null,Date.now());
+  insert.run(3,project,"PROJECT_RULES","fixture universe","universe","active",null,"verified",null,Date.now());
+  insert.run(4,project,"PROJECT_RULES","fixture archived","project","archived",null,"verified",null,Date.now());
+  insert.run(5,project,"PROJECT_RULES","fixture expired","project","active",1,"verified",null,Date.now());
+  insert.run(6,project,"PROJECT_RULES","fixture flagged","project","active",null,"flagged",null,Date.now());
+  insert.run(7,project,"PROJECT_RULES","fixture superseded","project","active",null,"verified",1,Date.now());
+  db.exec("INSERT INTO memories_fts(memories_fts) VALUES('rebuild')");db.close();await chmod(database,0o600);
+  assert.deepEqual(queryProjectMemory(database,project,"fixture",10).map(x=>x.id),[1]);
+  assert.deepEqual(queryProjectMemory(database,project,"fixture nonexisting",10).map(x=>x.id),[1]);
+  assert.equal(sanitizeFtsQuery('abc"def'),'"abc""def"');
+  assert.equal(relaxedFtsQuery("abc abc 123"),'"abc" OR "123"');
+  assert.throws(()=>queryProjectMemory(database,project,"fixture",100),/Invalid/);
+  const result=JSON.parse(await readMagicContext({database,project,query:"fixture",limit:10,redactOutput:async t=>t.replace("secretless","[filtered]")}));
+  assert.equal(result.source,"magic-context");assert.equal(result.rows.length,1);assert.match(result.rows[0].content,/filtered/);
+  assert.equal(createMagicContextTool({stateDirectory:state,database}).name,"ctx_search");
+  await assert.rejects(readMagicContext({database,project,query:"fixture",limit:10,signal:AbortSignal.abort()}),/aborted/);
+  const check=new DatabaseSync(database,{readOnly:true});assert.equal(check.prepare("SELECT count(*) AS n FROM memories").get().n,7);check.close();
+ }finally{await rm(root,{recursive:true,force:true});}
+});

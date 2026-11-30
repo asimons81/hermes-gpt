@@ -1597,18 +1597,30 @@ def hermes_contract_dispatch(
     capability_req = contract.get("capability_req")
     if isinstance(capability_req, dict):
         try:
-            skill_resolution.require_required_skills(
-                capability_req["profile"],
-                capability_req.get("skills", []),
-                root,
-            )
+            if contract.get("execution", {}).get("backend") == "pi_durable":
+                from operator_conductor_v2_skills import validate_native_skills
+
+                try:
+                    validate_native_skills(capability_req.get("skills", []))
+                except PermissionError as exc:
+                    raise skill_resolution.SkillRequirementsError({
+                        "error": "native_skill_requirements_invalid",
+                        "profile": capability_req["profile"],
+                        "message": str(exc),
+                    }) from exc
+            else:
+                skill_resolution.require_required_skills(
+                    capability_req["profile"],
+                    capability_req.get("skills", []),
+                    root,
+                )
         except skill_resolution.SkillRequirementsError as exc:
             payload = _contract_error(
                 code="SKILL_REQUIREMENTS_REJECTED",
                 safe_message=str(exc),
                 suggested_action=(
-                    "Install the required skills in the assigned Hermes profile "
-                    "before dispatching the contract."
+                    "Use skills supported by the selected execution backend and "
+                    "authorized profile before dispatching the contract."
                 ),
                 trace_id=tid,
                 extra={"skill_validation": exc.rejection},

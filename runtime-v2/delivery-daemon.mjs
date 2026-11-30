@@ -1,6 +1,7 @@
 /** Candidate-only daemon: no legacy dispatch or publication authority. */
 import { spawn } from "node:child_process";
 import { resolve,dirname,join } from "node:path";
+import {homedir} from "node:os";
 import { fileURLToPath } from "node:url";
 import { openConductorService } from "./native-service.mjs";
 import {loadSystematicPolicy} from "./systematic-policy.mjs";
@@ -29,7 +30,7 @@ async function reviewChecker(input){
  });
 }
 const service=await openConductorService({stateDirectory,deliveryConfig:createContractDeliveryConfig({
- stateDirectory,reviewChecker,rolePolicy:loadSystematicPolicy(),enableAft:true,verifierVersion:"candidate-contract-v1",maxRounds:3,maxActive:4,stageTimeoutMs:300000
+ stateDirectory,reviewChecker,rolePolicy:loadSystematicPolicy(),enableAft:true,magicContextDatabase:join(homedir(),".local/share/cortexkit/magic-context/context.db"),verifierVersion:"candidate-contract-v1",maxRounds:3,maxActive:4,stageTimeoutMs:300000
 })});
 console.log(JSON.stringify({ready:true,mode:"candidate-only",socket:service.socketPath}));
 let closing=false;

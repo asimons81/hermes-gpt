@@ -6,7 +6,8 @@ import {fileURLToPath} from "node:url";
 import {defineTool} from "@earendil-works/pi-durable";
 const sha=b=>createHash("sha256").update(b).digest("hex");
 const roles=["planner","developer","reviewer"];
-const roleSkills={planner:"ce-plan",developer:"ce-work",reviewer:"ce-review"};
+export const roleSkills=Object.freeze({planner:"ce-plan",developer:"ce-work",reviewer:"ce-review"});
+export const nativeSkills=Object.freeze(Object.values(roleSkills));
 const root=fileURLToPath(new URL("./systematic-assets/",import.meta.url));
 export function loadSystematicPolicy(){
  const raw=readFileSync(join(root,"manifest.json"));
@@ -35,5 +36,5 @@ export function loadSystematicPolicy(){
     const text=data.get(args.path),offset=args.offset??0,end=Math.min(text.length,offset+16000);
     return {output:[{type:"text",text:JSON.stringify({text:text.slice(offset,end),offset,nextOffset:end,eof:end>=text.length})}]};}});
  }
- return Object.freeze({digest:sha(raw),sourceCommit:m.sourceCommit,contexts:Object.freeze(contexts),tools:Object.freeze(tools)});
+ return Object.freeze({digest:sha(raw),assetsDigest:sha(raw),skills:roleSkills,sourceCommit:m.sourceCommit,contexts:Object.freeze(contexts),tools:Object.freeze(tools)});
 }

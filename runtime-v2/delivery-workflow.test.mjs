@@ -128,3 +128,24 @@ test("policy upgrade preserves existing legacy delivery identity and enables gui
   assert.ok(updated.state.outcome.result.stages.every(s=>s.systematicPolicySha256===rolePolicy.digest));
  }finally{await f.close();}
 });
+
+test("required native skills bind actual stage policy, unknown or missing policy fails closed", {timeout:30000},async()=>{
+ const rolePolicy=loadSystematicPolicy();
+ const verify=async({input,stages})=>{
+  assert.deepEqual(input.requiredSkills,["ce-plan","ce-work","ce-review"]);
+  assert.deepEqual(stages.map(s=>s.systematicSkill),input.requiredSkills);
+  assert.ok(stages.every(s=>s.systematicAssetsSha256===rolePolicy.assetsDigest));
+  return {accepted:true,contractSha256:input.contractSha256,evidence:["fixture:required-skills"]};
+ };
+ const f=await fixture({rolePolicy,verify});
+ try{
+  const required={...input,requiredSkills:["ce-plan","ce-work","ce-review"]};
+  const id=await f.flow.admit(f.runtime.harness,required,C);
+  const done=await f.runtime.harness.waitForTask(id,C);
+  assert.equal(done.state.outcome.status,"completed");
+  await assert.rejects(f.flow.admit(f.runtime.harness,{...input,requiredSkills:["unknown"]},C),/Unsupported required native skill/);
+  await assert.rejects(f.flow.admit(f.runtime.harness,{...input,requiredSkills:["ce-plan"]},C),/bound to different/);
+ }finally{await f.close();}
+ const noPolicy=await fixture({verify});
+ try{await assert.rejects(noPolicy.flow.admit(noPolicy.runtime.harness,{...input,requiredSkills:["ce-plan"]},C),/Required native skill policy unavailable/);}finally{await noPolicy.close();}
+});
