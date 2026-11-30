@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { resolve,dirname,join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openConductorService } from "./native-service.mjs";
+import {loadSystematicPolicy} from "./systematic-policy.mjs";
 import { createContractDeliveryConfig } from "./contract-verifier.mjs";
 
 process.umask(0o077);
@@ -28,7 +29,7 @@ async function reviewChecker(input){
  });
 }
 const service=await openConductorService({stateDirectory,deliveryConfig:createContractDeliveryConfig({
- stateDirectory,reviewChecker,verifierVersion:"candidate-contract-v1",maxRounds:3,maxActive:4,stageTimeoutMs:300000
+ stateDirectory,reviewChecker,rolePolicy:loadSystematicPolicy(),verifierVersion:"candidate-contract-v1",maxRounds:3,maxActive:4,stageTimeoutMs:300000
 })});
 console.log(JSON.stringify({ready:true,mode:"candidate-only",socket:service.socketPath}));
 let closing=false;

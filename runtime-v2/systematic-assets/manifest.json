@@ -1,0 +1,47 @@
+{
+  "schema": "conductor.systematic-assets/v1",
+  "sourceCommit": "65e720618e3f28f2f0c9f9efd7b17e48fb0a5366",
+  "roles": {
+    "planner": {
+      "skill": "ce-plan",
+      "persona": "systematic-architecture-strategist.md"
+    },
+    "developer": {
+      "skill": "ce-work",
+      "persona": "systematic-systematic-implementer.md"
+    },
+    "reviewer": {
+      "skill": "ce-review",
+      "persona": "systematic-correctness-reviewer.md"
+    }
+  },
+  "files": {
+    "ATTRIBUTIONS.md": "b84d7e49cb32f497532cd14e15f92d18b38de07e84b0d9e0273ca57d28a7778d",
+    "LICENSE": "8a56612d5792834dfe2246af285fd6dda425203016deaa3a186d20962946a523",
+    "pi-agents/systematic-architecture-strategist.md": "d1d051e041a76c448a7a0be39aaa9e444e0ea9040bea3b391cf15a2f995dab35",
+    "pi-agents/systematic-correctness-reviewer.md": "5522dd97f0f450bcedbc31682df5170d9d0adc7923ee9bf8b078cca55790b39d",
+    "pi-agents/systematic-systematic-implementer.md": "2fd1ea965e493204c9a27f38a82b34764cd5318c6e2b168241d9d2655f1a52d4",
+    "skills/ce-plan/SKILL.md": "3ae0663af5583847eb9ae6ba4107fc5b78fbc0da9e66ced1ecd601a177539fcd",
+    "skills/ce-plan/references/deepening-workflow.md": "84b991df7cf813b6a6150979d688b0c6c59720720322a77ca36b9ea3b67316c6",
+    "skills/ce-plan/references/markdown-rendering.md": "2f1f72d5f0144d8ebdb07cf63725046912e1f1b88020c2d5c3cf09906b3522fa",
+    "skills/ce-plan/references/plan-handoff.md": "febca7bedb11e055b8934ab9795094d896d95fb52371af29e57cb5984475d141",
+    "skills/ce-plan/references/plan-sections.md": "bdcdb9a8f7463581fdfd3c10f439bd8eaff498d252d9326b73865089bac371b1",
+    "skills/ce-plan/references/prior-art-survey-schema.json": "ce7d2e7870781cfd014fd8e94bb86738712785d777c7a3bb74530998f36aa528",
+    "skills/ce-plan/references/synthesis-summary.md": "912798da647a818245e25c5af470ab3d8c45800db0de9a78abf12c3f89d0d788",
+    "skills/ce-plan/references/universal-planning.md": "2b8adc8cd5f8f8fc5eb90f880cd5fcc896658f52a497a2eb108a4441fd7763a4",
+    "skills/ce-plan/references/visual-communication.md": "8be4218e902928df8a6aa2170de6ce0e307171064559a27e94c93cc3f69220c2",
+    "skills/ce-review/SKILL.md": "409d4bda9a316a2e6f71687f08f9d1685936c75b857f1e20e8ad29458da99c62",
+    "skills/ce-review/references/diff-scope.md": "b11a3cbee8372bc4162a2e00898e82317b37c5f56cbf456fe81c3e5fef1ff989",
+    "skills/ce-review/references/findings-schema.json": "ded2a71c7c8770d5fdbb762ae4cf9e225cf021edbc5c12ac890ef2dd43721b70",
+    "skills/ce-review/references/persona-catalog.md": "bb766af77b08110897491e2d531737f3bb2f44d159199faeaf4fd6c314399238",
+    "skills/ce-review/references/pipeline-invocation.md": "3df4a7af8a7f7f39560a1f9fc4de7a28ee352be6214728ca8f550692ae67ce98",
+    "skills/ce-review/references/review-output-template.md": "b7e4b68ceff65b4607224aab9935ac78286b69b189ee1f1c8a85673de1669e8c",
+    "skills/ce-review/references/review-pipeline-schema.json": "c70ed687aca198449f0639b4ed078cb659b60d88a4b5cf86cb53d23860d9b94a",
+    "skills/ce-review/references/review-summary-schema.json": "6c7d159e94a5db6593bef73787af52c1553cabdfcba4910277cb0ddbdcf52ba9",
+    "skills/ce-review/references/subagent-template.md": "1d5642586ff7d8a86081e4b6f9d29a54cb918696617e3af1712e08f4046fa719",
+    "skills/ce-review/references/synthesis-artifact-contract.md": "e9ed4239b2936f3763e265438f0fe15b3dc57112d735de5b4d13ae356ddefe73",
+    "skills/ce-review/references/validator-template.md": "75e01a99e3cb954306de0f80ca1a303b14dc841969dbff484e60bedc4c70cd16",
+    "skills/ce-work/SKILL.md": "9dcc474cb7e12d77dbe8efe0e7054f7ec68d1560aa8579ea0d627495e6bc59f2",
+    "skills/ce-work/references/shipping-workflow.md": "9fef10da1d88b4bfd64e26569fa75d38ec95000172ab6ac9b8dd93c1014cf6fc"
+  }
+}

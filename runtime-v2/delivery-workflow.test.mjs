@@ -9,6 +9,7 @@ import {createRegistry} from "@earendil-works/pi-durable";
 import {BACKGROUND_CONTEXT as C} from "@earendil-works/chord/context";
 import {openRuntime} from "./runtime.mjs";
 import {installGlmPlusProvider} from "./provider-glmplus.mjs";
+import {loadSystematicPolicy} from "./systematic-policy.mjs";
 import {createDeliveryWorkflow} from "./delivery-workflow.mjs";
 
 const input={id:"delivery-fixture",contractSha256:"a".repeat(64),prompt:"Implement the fixture",obligations:["Test receipt"]};
@@ -29,7 +30,7 @@ async function fixture(options){
  });
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const path=join(dir,"state.sqlite");
- const flow=createDeliveryWorkflow(options);
+ let flow=createDeliveryWorkflow(options);
  let rt;
  async function open(){
   const registry=createRegistry();
@@ -39,7 +40,7 @@ async function fixture(options){
   return rt;
  }
  await open();
- return {calls,flow,get runtime(){return rt;},async reopen(){await rt.close();return open();},
+ return {calls,get flow(){return flow;},get runtime(){return rt;},async reopen(nextOptions){await rt.close();if(nextOptions)flow=createDeliveryWorkflow(nextOptions);return open();},
   async close(){await rt.close();await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});}};
 }
 
@@ -84,5 +85,46 @@ test("negative verification triggers bounded developer/reviewer rework, then exp
   assert.equal(done.state.outcome.result.reason,"REWORK_LIMIT");
   assert.deepEqual(done.state.outcome.result.stages.map(s=>s.role),["planner","developer","reviewer","developer","reviewer"]);
   assert.equal(f.calls.length,5);
+ }finally{await f.close();}
+});
+
+test("pinned Systematic guidance is delivered with role-isolated native reference tools", {timeout:30000},async()=>{
+ const rolePolicy=loadSystematicPolicy();
+ const f=await fixture({rolePolicy,verify:async({input,stages})=>{
+  assert.equal(stages.length,3);
+  for(const s of stages)assert.equal(s.systematicPolicySha256,rolePolicy.digest);
+  return {accepted:true,contractSha256:input.contractSha256,evidence:["fixture:policy"]};
+ }});
+ try{
+  const id=await f.flow.admit(f.runtime.harness,input,C);
+  const done=await f.runtime.harness.waitForTask(id,C);
+  assert.equal(done.state.outcome.status,"completed");
+  assert.equal(f.calls.length,3);
+  for(const [i,role,skill] of [[0,"planner","ce-plan"],[1,"developer","ce-work"],[2,"reviewer","ce-review"]]){
+   const body=f.calls[i];
+   assert.ok(JSON.stringify(body.system).includes("Skill "+skill));
+   assert.ok(JSON.stringify(body.system).includes("Authoritative role constraints"));
+   assert.deepEqual(body.tools.map(t=>t.name).filter(n=>n.startsWith("systematic_")),["systematic_"+role+"_reference"]);
+  }
+ }finally{await f.close();}
+});
+
+test("policy upgrade preserves existing legacy delivery identity and enables guidance only on new admissions", {timeout:30000},async()=>{
+ const verify=async({input})=>({accepted:true,contractSha256:input.contractSha256,evidence:["fixture:verified"]});
+ const f=await fixture({verify});
+ try{
+  const id=await f.flow.admit(f.runtime.harness,input,C);
+  const done=await f.runtime.harness.waitForTask(id,C);
+  assert.equal(done.state.outcome.status,"completed");
+  const rolePolicy=loadSystematicPolicy();
+  await f.reopen({verify,rolePolicy});
+  assert.equal(await f.flow.admit(f.runtime.harness,input,C),id);
+  assert.equal(f.calls.length,3);
+  await assert.rejects(f.flow.admit(f.runtime.harness,{...input,prompt:"different"},C),/bound to different/);
+  const next=await f.flow.admit(f.runtime.harness,{...input,id:"delivery-upgrade-fixture"},C);
+  const updated=await f.runtime.harness.waitForTask(next,C);
+  assert.equal(updated.state.outcome.status,"completed");
+  assert.equal(f.calls.length,6);
+  assert.ok(updated.state.outcome.result.stages.every(s=>s.systematicPolicySha256===rolePolicy.digest));
  }finally{await f.close();}
 });

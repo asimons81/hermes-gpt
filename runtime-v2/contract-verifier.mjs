@@ -237,7 +237,7 @@ export function createContractDeliveryConfig({stateDirectory,reviewChecker,redac
    const accepted=!!tree&&checks.every(x=>x.ok);
    const evidence={schema:"conductor.candidate-evidence/v1",id:input.id,contractSha256:input.contractSha256,
     taskId,baseSha:m.baseSha,candidateDigest:tree?.digest??null,mode,baseCandidateDigest:m.baseCandidateDigest??null,accepted,deliveryAcceptance:false,round,
-    ...(phaseResult?{phaseResult}:{}),stages:stages.map(({role,round,conversationId,submissionId,answerSha256})=>({role,round,conversationId,submissionId,answerSha256})),checks};
+    ...(phaseResult?{phaseResult}:{}),stages:stages.map(({role,round,conversationId,submissionId,answerSha256,systematicPolicySha256})=>({role,round,conversationId,submissionId,answerSha256,...(systematicPolicySha256?{systematicPolicySha256}:{})})),checks};
    const ref=await persistEvidence(state,evidence);
    return {accepted,contractSha256:input.contractSha256,evidence:[ref],
     reason:checks.filter(x=>!x.ok).map(x=>x.kind).join(", ")||"Verified candidate",

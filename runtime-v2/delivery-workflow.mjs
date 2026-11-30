@@ -70,7 +70,7 @@ function prompt(task, state) {
 function expires(task){return task.input.timeoutMs===undefined?Infinity:(task.startedAt??0)+task.input.timeoutMs;}
 function next(state, phase, patch={}) {return {status:"running",checkpoint:{...state,phase,...patch}};}
 
-export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={}, readOnlyTools=[], workspaceRoot, verify, verifierVersion="unversioned-fixture", maxRounds=3, maxActive=4, stageTimeoutMs=900_000 }={}) {
+export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={}, readOnlyTools=[], workspaceRoot, verify, verifierVersion="unversioned-fixture", maxRounds=3, maxActive=4, stageTimeoutMs=900_000, rolePolicy }={}) {
   if (!Number.isSafeInteger(maxRounds)||maxRounds<1||maxRounds>10||
       !Number.isSafeInteger(maxActive)||maxActive<1||maxActive>16||
       !Number.isSafeInteger(stageTimeoutMs)||stageTimeoutMs<100||stageTimeoutMs>3_600_000) throw new Error("Invalid workflow limits");
@@ -86,14 +86,19 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
   const policyDigest=digest([roles.map(role=>[role,roleConfig[role],(roleTools[role]??[]).map(t=>t.name)]),
     canonicalRoot,maxRounds,stageTimeoutMs,verifierVersion,!!verify]);
   const readOnlyDigest=digest([policyDigest,"read_only",readOnlyTools.map(t=>t.name)]);
-  const digestFor=input=>input.mode==="read_only"?readOnlyDigest:policyDigest;
+  const legacyDigestFor=input=>input.mode==="read_only"?readOnlyDigest:policyDigest;
+  if(rolePolicy&&(!HEX.test(rolePolicy.digest)||roles.some(r=>typeof rolePolicy.contexts?.[r]!=="string"||!rolePolicy.tools?.[r])))throw new Error("Invalid role policy");
+  const digestFor=input=>rolePolicy?digest([legacyDigestFor(input),rolePolicy.digest]):legacyDigestFor(input);
+  const pinnedPolicy=input=>rolePolicy&&input.policyDigest===digestFor(input)?rolePolicy:null;
+  // Old admitted tasks retain their original policy, rather than silently changing or restarting.
+  const policyMatches=input=>input.policyDigest===digestFor(input)||input.policyDigest===legacyDigestFor(input);
   const definition=defineTask({
     name:"conductor.delivery.run",version:1,
     initial:()=>({phase:"create",round:1,role:"planner",stages:[]}),
     phases:{
       create:async(task,runtime,context)=>{
         const s=task.state.checkpoint;
-        if(task.input.policyDigest!==digestFor(task.input)){
+        if(!policyMatches(task.input)){
           await runtime.commit(()=>outcome(task,s,false,"WORKFLOW_POLICY_CHANGED"),context);
           return;
         }
@@ -104,11 +109,13 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
         await runtime.commit(async tx=>{
           const child=await tx.createConversation({ownership:{kind:"task",taskId:task.id}});
           const cfg=roleConfig[s.role];
-          const selectedTools=task.input.mode==="read_only"?readOnlyTools:roleTools[s.role]??[];
+          const policy=pinnedPolicy(task.input);
+          const baseTools=task.input.mode==="read_only"?readOnlyTools:roleTools[s.role]??[];
+          const selectedTools=policy?[...baseTools,policy.tools[s.role]]:baseTools;
           await configure(tx,child.id,{
             model:{provider:cfg.provider,modelId:cfg.modelId},maxTurns:cfg.maxTurns,
             tools:selectedTools,modelTools:selectedTools,
-            instructions:instructions(s.role,task.input.mode)+(task.input.workspace?" Use only the assigned isolated workspace tools.":""),
+            instructions:(policy?policy.contexts[s.role]+"\n\nAuthoritative role constraints: ":"")+instructions(s.role,task.input.mode)+(task.input.workspace?" Use only the assigned isolated workspace tools.":""),
             ...(task.input.workspace?{cwd:task.input.workspace}:{}),
           });
           return next(s,"admit",{child:child.id,deadline:Math.min(runtime.now()+stageTimeoutMs,expires(task))});
@@ -116,7 +123,7 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
       },
       admit:async(task,runtime,context)=>{
         const s=task.state.checkpoint;
-        if(task.input.policyDigest!==digestFor(task.input)){await runtime.commit(()=>outcome(task,s,false,"WORKFLOW_POLICY_CHANGED"),context);return;}
+        if(!policyMatches(task.input)){await runtime.commit(()=>outcome(task,s,false,"WORKFLOW_POLICY_CHANGED"),context);return;}
         if(runtime.now()>=s.deadline){await runtime.commit(()=>outcome(task,s,false,"WORKFLOW_TIMEOUT"),context);return;}
         const key=stageKey(s);
         const child=await runtime.conversation(s.child,context);
@@ -152,7 +159,7 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
           if(!answer) return outcome(task,s,false,"STAGE_EMPTY_ANSWER");
           const stage={round:s.round,role:s.role,conversationId:s.child,
             submissionId:s.submission,answerEntryId:settled.answer,answerSha256:digest(answer),
-            answer:answer.slice(0,24000)};
+            answer:answer.slice(0,24000),...(pinnedPolicy(task.input)?{systematicPolicySha256:rolePolicy.digest}:{})};
           const updated={...s,stages:[...s.stages,stage]};
           const i=roles.indexOf(s.role);
           if(i<2)return next(updated,"create",{role:roles[i+1]});
@@ -161,7 +168,7 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
       },
       verify:async(task,runtime,context)=>{
         const s=task.state.checkpoint;
-        if(task.input.policyDigest!==digestFor(task.input)){await runtime.commit(()=>outcome(task,s,false,"WORKFLOW_POLICY_CHANGED"),context);return;}
+        if(!policyMatches(task.input)){await runtime.commit(()=>outcome(task,s,false,"WORKFLOW_POLICY_CHANGED"),context);return;}
         if(runtime.now()>=expires(task)){await runtime.commit(()=>outcome(task,s,false,"WORKFLOW_TIMEOUT"),context);return;}
         if(!verify){await runtime.commit(()=>outcome(task,s,false,"VERIFIER_UNAVAILABLE"),context);return;}
         let verdict;
@@ -190,7 +197,7 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
     abort:async(task,runtime,context)=>runtime.commit(()=>({status:"terminal",outcome:{status:"aborted",
       result:{id:task.input.id,contractSha256:task.input.contractSha256,accepted:false,reason:"ABORTED"}}}),context),
   });
-  const extension=defineExtension({name:"conductor-delivery",tasks:[definition]});
+  const extension=defineExtension({name:"conductor-delivery",tasks:[definition],...(rolePolicy?{tools:roles.map(r=>rolePolicy.tools[r])}:{})});
   async function admit(harness,raw,context=BACKGROUND_CONTEXT){
     const input=validate(raw);
     input.policyDigest=digestFor(input);
@@ -202,7 +209,7 @@ export function createDeliveryWorkflow({ roleConfig=DEFAULT_ROLES, roleTools={},
       const doc=await tx.doc(DeliveryDoc,root.id);
       const existing=doc.workflows.find(x=>x.id===input.id);
       if(existing){
-        if(existing.fingerprint!==fingerprint)throw new Error("Workflow ID already bound to different contract");
+        if(existing.fingerprint!==fingerprint&&existing.fingerprint!==digest({...input,policyDigest:legacyDigestFor(input)}))throw new Error("Workflow ID already bound to different contract");
         return existing.taskId;
       }
       let active=0;
