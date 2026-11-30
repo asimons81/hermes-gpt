@@ -566,6 +566,32 @@ def parse_path_list(raw: str | None) -> list[Path]:
     return out
 
 
+CONDUCTOR_AUTHORITY_TRANSFER_MARKER = "CONDUCTOR-NATIVE-AUTHORITY-ACTIVE.json"
+
+
+def require_conductor_authority_not_transferred(hermes_root=None, *, state_directory=None):
+    """A durable owner transfer retires the old mutation authority permanently.
+
+    Presence (including a malformed file or symlink) fails closed; this is not
+    a configurable fallback. Read-only historical inspection stays available.
+    """
+    roots = []
+    if hermes_root is not None:
+        roots.append(normalize_hermes_data_root(Path(hermes_root)))
+    if state_directory is not None:
+        roots.append(Path(state_directory).resolve().parent)
+    if not roots:
+        roots.append(normalize_hermes_data_root(Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")))
+    for root in roots:
+        try:
+            (root / CONDUCTOR_AUTHORITY_TRANSFER_MARKER).lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise PermissionError("Cannot verify native authority retirement fence") from exc
+        raise PermissionError("CONDUCTOR_AUTHORITY_TRANSFERRED: use the Conductor native authority")
+
+
 def path_under_allowed(path: str | os.PathLike[str], allowed: list[Path]) -> bool:
     """Return True if ``path`` resolves under one of the ``allowed`` roots."""
     if not allowed:

@@ -108,6 +108,7 @@ def main() -> int:
             else:
                 if not args.confirm:
                     raise PermissionError("Native admission requires confirm=true")
+                policy_module.require_conductor_authority_not_transferred(args.hermes_root, state_directory=state)
                 client = NativeRuntimeClient(state / "runtime.sock", timeout=30)
                 client.health()
                 receipt = client.admit_delivery(mid, digest)

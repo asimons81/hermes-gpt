@@ -164,6 +164,7 @@ def _write_acceptance(hermes_root: Path, record: dict[str, Any]) -> None:
     writers cannot interleave partial lines. The store is append-only; records
     are never rewritten in place.
     """
+    op.require_conductor_authority_not_transferred(hermes_root)
     path = review_evidence_path(hermes_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     line = json.dumps(record, ensure_ascii=False, sort_keys=True)

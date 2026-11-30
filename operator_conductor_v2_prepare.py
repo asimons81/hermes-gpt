@@ -227,6 +227,8 @@ def prepare_contract(
     policy = policy_module.OperatorPolicy()
     policy.require_level("workspace")
     policy.require_mutation(dry_run)
+    if not policy.effective_dry_run(dry_run):
+        policy_module.require_conductor_authority_not_transferred(hermes_root, state_directory=state_directory)
     canonical, contract, sha = contracts._parse_contract(contract_json)
     if contract.get("execution", {}).get("backend") != "pi_durable":
         raise PermissionError("Explicit pi_durable contract execution required")

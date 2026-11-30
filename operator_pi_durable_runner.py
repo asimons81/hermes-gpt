@@ -192,6 +192,8 @@ class PiDurableBackend:
         try:
             policy.require_level("workspace")
             policy.require_mutation(dry_run)
+            if not policy.effective_dry_run(dry_run):
+                op.require_conductor_authority_not_transferred(hermes_root, state_directory=self._state())
             canonical, c, digest = contracts._parse_contract(json.dumps(contract))
             task_id = c["task_id"]
             self._key(task_id)
@@ -331,6 +333,7 @@ class PiDurableBackend:
         import operator_contract as contracts
 
         state = self._state()
+        op.require_conductor_authority_not_transferred(hermes_root, state_directory=state)
         record = self._record(state, task_id)
         if record is None or record["contractSha256"] != contract_sha256:
             return None
@@ -590,6 +593,7 @@ class PiDurableBackend:
                     "code": "NATIVE_CANCEL_DIRECT_REQUIRED",
                 }
             state = self._state()
+            op.require_conductor_authority_not_transferred(hermes_root, state_directory=state)
             with _lock(state):
                 record = self._record(state, task_id)
                 if record is None:

@@ -187,6 +187,8 @@ def export_candidate(
     policy = op.OperatorPolicy()
     policy.require_level("workspace")
     policy.require_mutation(dry_run)
+    if not policy.effective_dry_run(dry_run):
+        op.require_conductor_authority_not_transferred(state_directory=state_directory)
     state = _private_dir(state_directory)
     record = json.loads(
         _private_read(_private_dir(state / "contracts") / (mission_id + ".json"))

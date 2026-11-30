@@ -129,6 +129,7 @@ class _ClosingConnection(sqlite3.Connection):
 
 def _connect(path: Path, *, write: bool) -> sqlite3.Connection:
     if write:
+        op.require_conductor_authority_not_transferred(path.parent.parent)
         path.parent.mkdir(parents=True, exist_ok=True)
         db = sqlite3.connect(path, factory=_ClosingConnection)
         _init_db(db)

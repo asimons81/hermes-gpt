@@ -322,6 +322,8 @@ def ship_candidate(
     policy = policy_module.OperatorPolicy()
     policy.require_level("workspace")
     policy.require_mutation(dry_run)
+    if not policy.effective_dry_run(dry_run):
+        policy_module.require_conductor_authority_not_transferred(state_directory=state_directory)
     state = _private_dir(state_directory)
     manifest, patch, _ = _load_handoff(state, mission_id, contract_sha256)
 

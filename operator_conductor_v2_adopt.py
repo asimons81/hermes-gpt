@@ -155,6 +155,7 @@ def adopt_managed_candidate(state, mid, ship, *, publication_guard):
     policy = op.OperatorPolicy()
     policy.require_level("workspace")
     policy.require_mutation(False)
+    op.require_conductor_authority_not_transferred(state_directory=state)
     if policy.effective_dry_run(False):
         raise PermissionError("Managed adoption requires direct authority")
     manifest = _record(state, mid)

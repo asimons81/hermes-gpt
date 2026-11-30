@@ -89,6 +89,7 @@ def _db_path(hermes_root: Path | None = None) -> Path:
 
 def _connect(path: Path, *, write: bool) -> sqlite3.Connection:
     if write:
+        op.require_conductor_authority_not_transferred(path.parent.parent)
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         db = sqlite3.connect(path, factory=mission_runtime._ClosingConnection)
         try:
