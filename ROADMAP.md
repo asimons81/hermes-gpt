@@ -8,7 +8,8 @@
 
 ## Fleet context
 
-- dependents (changes here affect): agent
+- upstreams (this repo builds on): .github, agent, hermes-conductor, hermes-infra, maestro
+- dependents (changes here affect): (host), agent, maestro
 - graph: evidence-derived (imports/refs/deploy surfaces); advisory
 
 ## Open items
@@ -33,15 +34,15 @@
 - acceptance: both payloads' token-store reads execute off the loop (asyncio.to_thread or the in-file equivalent); regression test holds the token-store path blocked and asserts a concurrent lightweight async handler still completes (a sync TestClient cannot observe this — use the async test pattern rm-076's suite established); payload shapes unchanged; a note lands in docs/ui-security-boundary.md transport-health section that the poll endpoint is off-loop
 - evidence: campaign-recorded in hermes-gpt ROADMAP.md
 
-### Add test coverage for 17 untested module(s)
+### Add test coverage for 20 untested module(s)
 - id: `rm-002` | track: operator-experience | priority: 100.0 | status: candidate
-- signals: reliability.no_tests:backfill_routine_discharge.py, reliability.no_tests:hermes_state.py, reliability.no_tests:tool_registry.py, reliability.no_tests:tools/check_package_hygiene.py, reliability.no_tests:web/src/chat/ActivityCard.tsx (+12 more)
-- acceptance: Every module in `['backfill_routine_discharge.py', 'hermes_state.py', 'tool_registry.py', 'tools/check_package_hygiene.py', 'web/src/chat/ActivityCard.tsx', 'web/src/chat/ChatPage.tsx', 'web/src/chat/Composer.tsx', 'web/src/flight/AccountPanel.tsx', 'web/src/flight/ApprovalsPanel.tsx', 'web/src/flight/ContractsPanel.tsx', 'web/src/flight/DeckOverview.tsx', 'web/src/flight/EventHistoryPanel.tsx', 'web/src/flight/FleetPanel.tsx', 'web/src/shared/AccountStatusBanner.tsx', 'web/src/shared/ConnectionStatus.tsx', 'web/src/stores/session-list.ts', 'web/vite.config.ts']` has a corresponding test file with at least one passing test
+- signals: reliability.no_tests:backfill_routine_discharge.py, reliability.no_tests:hermes_state.py, reliability.no_tests:live_ship_canary.py, reliability.no_tests:operator_conductor_v2_adopt.py, reliability.no_tests:operator_conductor_v2_options.py (+15 more)
+- acceptance: Every module in `['backfill_routine_discharge.py', 'hermes_state.py', 'live_ship_canary.py', 'operator_conductor_v2_adopt.py', 'operator_conductor_v2_options.py', 'operator_conductor_v2_phase.py', 'operator_conductor_v2_redact.py', 'operator_conductor_v2_review_check.py', 'pilot_conductor_v2_canary.py', 'runtime-v2/delivery-daemon.mjs', 'runtime-v2/live-delivery-canary.mjs', 'runtime-v2/migration_continue.py', 'runtime-v2/migration_reconcile.py', 'runtime-v2/migration_snapshot.py', 'tool_registry.py', 'tools/check_package_hygiene.py', 'web/src/chat/ActivityCard.tsx', 'web/src/chat/ChatPage.tsx', 'web/src/chat/Composer.tsx', 'web/src/flight/AccountPanel.tsx']` has a corresponding test file with at least one passing test
 - evidence: full suite green (python -m pytest -q) at HEAD; conductor validation digest validation:v1:<sha> recorded in the shipping PR
 
 ### Refactor 20 high-complexity function(s)
 - id: `rm-001` | track: operator-experience | priority: 90.0 | status: candidate
-- signals: reliability.complexity_hot:operator_agent_readiness.py::source_protocol, reliability.complexity_hot:operator_autopilot.py::build_summary, reliability.complexity_hot:operator_campaign_controller.py::campaign_controller_tick, reliability.complexity_hot:operator_contract.py::_check_forbidden, reliability.complexity_hot:operator_delegations.py::hermes_delegation_cancel (+15 more)
+- signals: reliability.complexity_hot:operator_delegations.py::hermes_delegation_reconcile, reliability.complexity_hot:operator_fabric_g4c.py::_accept_impl, reliability.complexity_hot:runtime-v2/contract-verifier.mjs::L15, reliability.complexity_hot:runtime-v2/contract-verifier.mjs::L30, reliability.complexity_hot:runtime-v2/contract-verifier.mjs::L48 (+15 more)
 - acceptance: Each flagged function is decomposed below the branch threshold with behavior locked by characterization tests
 - evidence: ast-based branch-count check passes at HEAD (full suite green; conductor validation digest validation:v1:<sha> recorded in the shipping PR)
 
